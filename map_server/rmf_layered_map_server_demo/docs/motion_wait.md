@@ -45,17 +45,16 @@ ros2 topic echo /robot1/motion/decision
 ros2 topic echo /robot1/motion/activity
 ```
 
-## What to look for
+## How the robot decides
 
-The junction demo routes all three policies through the relay so RViz can show the decision. The launch file remaps the executor's reports to `/robot1/motion/blocked`. The relay forwards a report to `/robot1/plan/error` when a new plan is needed. A Nav2 abort can have the same error code as a map blockage, so only the executor's map reports are eligible for a wait.
+The vision policy sends one camera image as soon as the map shows an obstacle on the remaining route. The prompt asks the model to classify the activity of the subject in the center of the image using its pose and surroundings. You can inspect the JPEG on `/robot1/motion/input/compressed`. The `/robot1/motion/activity` topic reports the label, inference time in seconds, and whether the reply still applies.
 
-With `policy:=vision`, the relay sends one forward camera image when it first sees an occupied cell on the remaining route. This lets inference run during the executor's debounce period. The exact JPEG is available on `/robot1/motion/input/compressed`. The model uses the subject's pose and surroundings to reply with a single activity label. The relay publishes that label unchanged on `/robot1/motion/activity` along with the inference time in seconds and whether the reply still applies.
+* For `passing` or `temporary`, the robot waits up to two seconds for the route to clear. The timer starts when the executor reports the blockage and includes any remaining inference time.
+* For `stationary` or `uncertain`, the robot requests a new plan if the route is still blocked. A missing frame, failed request, or inference timeout (1.8 seconds) has the same effect.
 
-* If the obstacle appears to be passing through (`passing`) or briefly stopped (`temporary`), the relay waits for the route to clear. The two-second limit starts when the executor reports the blockage and includes any time still spent waiting for inference.
-* For `stationary` or `uncertain`, the relay forwards the report if the route is still blocked. A missing image, failed request or inference timeout also falls back to replanning. The inference deadline is 1.8 seconds from the request.
-* A clear map cancels the pending report. A replacement plan invalidates the old report and any pending reply. The relay never removes occupied cells or changes their expiry.
+The junction demo remaps only the plan executor's reports to `/robot1/motion/blocked`. The relay forwards them to `/robot1/plan/error` when a new plan is needed. Nav2 aborts go directly to the path server even though they use the same error code. A clear route cancels the wait, and a new plan invalidates pending replies.
 
-The camera experiment assumes one visible obstruction in front of the robot. A single image can make a pedestrian who is about to move look stationary. The model can also mistake an unrelated pedestrian for the cause of a blockage. The model only affects when the path server hears about the blockage. Nav2 still checks the local costmap.
+The demo assumes one visible obstruction ahead of the robot. The model can mistake an unrelated pedestrian for the obstruction. Its reply only affects when the robot requests a new plan. The map and Nav2's local collision checks stay active throughout the wait.
 
 ## Simulation assets
 

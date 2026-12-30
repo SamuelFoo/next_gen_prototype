@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from math import atan2, cos, sin
+from math import cos, sin
 
 from geometry_msgs.msg import Point
 import rclpy
@@ -25,21 +25,9 @@ from rclpy.qos import (
 from rmf_layered_map_msgs.msg import MapSourceSnapshot
 from visualization_msgs.msg import Marker, MarkerArray
 
+from ._geometry import _yaw_from_quaternion
 from .region_update_visualizer import OBSTACLE_MARKER_Z, SOURCE_COLORS
 from .replan_scenarios import ROBOT_COLORS
-
-
-def _yaw_from_quaternion(quaternion):
-    return atan2(
-        2.0 * (
-            quaternion.w * quaternion.z
-            + quaternion.x * quaternion.y
-        ),
-        1.0 - 2.0 * (
-            quaternion.y * quaternion.y
-            + quaternion.z * quaternion.z
-        ),
-    )
 
 
 def _cell_point(info, cell_index):

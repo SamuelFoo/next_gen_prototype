@@ -18,6 +18,9 @@ import base64
 import json
 from urllib.request import Request, urlopen
 
+from PIL import Image
+
+
 _LABELS = ('passing', 'temporary', 'stationary', 'uncertain')
 _PROMPT = (
     'Classify the activity of the subject in the center of the view '
@@ -28,6 +31,16 @@ _PROMPT = (
     'uncertain: unclear\n'
     'Reply with the label only.'
 )
+
+
+def _camera_image(msg):
+    """Decode an RGB camera frame, respecting row padding."""
+    if (msg.encoding != 'rgb8' or not msg.width or not msg.height
+            or msg.step < 3 * msg.width or len(msg.data) != msg.height * msg.step):
+        return None
+    return Image.frombytes(
+        'RGB', (msg.width, msg.height), bytes(msg.data), 'raw', 'RGB', msg.step
+    )
 
 
 def _classify(jpeg, port, timeout):

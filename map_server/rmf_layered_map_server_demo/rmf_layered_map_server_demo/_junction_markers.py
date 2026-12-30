@@ -14,12 +14,13 @@
 
 """Display the measured scan, robot, actor in the map frame."""
 
-from math import atan2, cos, sin
+from math import cos, sin
 
 from geometry_msgs.msg import Point
 from std_msgs.msg import ColorRGBA
 from visualization_msgs.msg import Marker, MarkerArray
 
+from ._geometry import _yaw_from_quaternion
 from ._junction import CART, PALLET, SIGN, _details, _freight, _rgb, _solids, _trolley
 from .replan_obstacle_demo import GOAL_MARKER_Z, star_marker
 
@@ -103,8 +104,7 @@ def _fixtures(obstacle):
 def _actors(poses, meshes):
     robot = poses[0]
     x, y, z = robot.position.x, robot.position.y, robot.position.z
-    q = robot.orientation
-    yaw = atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y**2 + q.z**2))
+    yaw = _yaw_from_quaternion(robot.orientation)
     markers = []
     if len(poses) > 1:
         visitor = poses[1]

@@ -18,7 +18,7 @@ import shutil
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-import cv2
+from PIL import Image
 import yaml
 
 PALLET = (-2.5, 0.5, 0)
@@ -209,11 +209,11 @@ def _prepare_junction(share, directory, obstacle, default_params):
 
     maps = Path(share) / 'maps'
     shutil.copy(maps / 'single_room.yaml', directory)
-    grid = cv2.imread(str(maps / 'single_room.png'), cv2.IMREAD_GRAYSCALE)
+    grid = Image.open(maps / 'single_room.png').convert('L')
     for (x, y, _), (dx, dy, _), _ in _solids():
         u, v = round(10 * (x + 10 - dx / 2)), round(10 * (8 - y - dy / 2))
-        grid[v : v + round(dy * 10), u : u + round(dx * 10)] = 0
-    cv2.imwrite(str(directory / 'single_room.png'), grid)
+        grid.paste(0, (u, v, u + round(dx * 10), v + round(dy * 10)))
+    grid.save(directory / 'single_room.png')
 
     # Keep Nav2's speed limits consistent with the distance to the crossing.
     params = yaml.safe_load(Path(default_params).read_text())

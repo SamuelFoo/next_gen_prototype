@@ -19,21 +19,23 @@ from math import atan2, cos, sin
 import numpy as np
 
 
-def _distances(points, route):
-    """Return each point's distance to the nearest remaining segment."""
-    result = np.full(len(points), np.inf)
-    for a, b in zip(route, route[1:]):
-        delta = b - a
-        t = np.clip((points - a) @ delta / max(delta @ delta, 1e-12), 0, 1)
-        result = np.minimum(result, np.linalg.norm(points - a - t[:, None] * delta, axis=1))
-    return result
+def _yaw_from_quaternion(quaternion):
+    return atan2(
+        2.0 * (
+            quaternion.w * quaternion.z
+            + quaternion.x * quaternion.y
+        ),
+        1.0 - 2.0 * (
+            quaternion.y * quaternion.y
+            + quaternion.z * quaternion.z
+        ),
+    )
 
 
 def _occupied(grid, route, radius):
-    """Match the executor’s segment-to-cell distance test in grid coordinates."""
+    """Match the executor's segment-to-cell distance test in grid coordinates."""
     info = grid.info
-    q = info.origin.orientation
-    yaw = atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+    yaw = _yaw_from_quaternion(info.origin.orientation)
     p = info.origin.position
     indices = np.flatnonzero(np.asarray(grid.data) > 50)
     cells = np.column_stack((indices % info.width, indices // info.width))
@@ -59,7 +61,11 @@ def _occupied(grid, route, radius):
         for endpoint in (a, b):
             delta = np.maximum(np.abs(c - endpoint) - half, 0)
             hit |= np.linalg.norm(delta, axis=1) <= radius
-        for corner in corners:
-            hit |= _distances(c + corner, (a, b)) <= radius
+        # Project all four corners onto this segment, including its endpoints.
+        delta = b - a
+        offsets = c[:, None, :] + corners - a
+        t = np.clip(offsets @ delta / max(delta @ delta, 1e-12), 0, 1)
+        distances = np.linalg.norm(offsets - t[..., None] * delta, axis=2)
+        hit |= (distances <= radius).any(axis=1)
         blocked[indices] |= hit
     return centers[blocked] @ rotation.T + [p.x, p.y]

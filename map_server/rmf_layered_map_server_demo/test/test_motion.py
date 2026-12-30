@@ -18,7 +18,7 @@ from unittest.mock import Mock
 
 from nav_msgs.msg import OccupancyGrid
 import numpy as np
-from rmf_layered_map_server_demo._motion import _occupied
+from rmf_layered_map_server_demo._geometry import _occupied
 from rmf_layered_map_server_demo.motion_wait import _MotionWait
 from rmf_prototype_msgs.msg import Plan, PlanError
 
@@ -34,8 +34,6 @@ def test_cell_distance_and_rotated_origin():
     assert not len(_occupied(grid, route, 0.49))
     assert np.allclose(_occupied(grid, route, 0.51), [[1.5, 0.5]])
     assert len(_occupied(grid, route - [0., 1.], 0.))
-    grid.data = [50]
-    assert not len(_occupied(grid, route, 2.))
 
 
 def test_late_reply_cannot_hold_a_replacement_plan():

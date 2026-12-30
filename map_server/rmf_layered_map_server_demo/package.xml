@@ -10,25 +10,24 @@
   <buildtool_depend>ament_python</buildtool_depend>
 
   <exec_depend>action_msgs</exec_depend>
-  <exec_depend>python3-numpy</exec_depend>
-  <exec_depend>python3-opencv</exec_depend>
-  <exec_depend>python3-pil</exec_depend>
-  <exec_depend>python3-yaml</exec_depend>
-  <exec_depend>gz_sim_vendor</exec_depend>
-  <exec_depend>gz_transport_vendor</exec_depend>
-  <exec_depend>gz_msgs_vendor</exec_depend>
-  <exec_depend>gz_math_vendor</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>lifecycle_msgs</exec_depend>
+  <exec_depend>gz_math_vendor</exec_depend>
+  <exec_depend>gz_msgs_vendor</exec_depend>
+  <exec_depend>gz_sim_vendor</exec_depend>
   <exec_depend>gz_tools_vendor</exec_depend>
+  <exec_depend>gz_transport_vendor</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>nav2_common</exec_depend>
   <exec_depend>nav2_minimal_tb3_sim</exec_depend>
   <exec_depend>nav2_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-pil</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <exec_depend>rmf_layered_map_msgs</exec_depend>
   <exec_depend>rmf_layered_map_server</exec_depend>
   <exec_depend>rmf_nav2_traffic</exec_depend>

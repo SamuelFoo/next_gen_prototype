@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from math import atan2, cos, pi, sin
+from math import cos, pi, sin
 import subprocess
 import time
 
@@ -30,6 +30,7 @@ from rmf_prototype_msgs.msg import Plan
 from std_msgs.msg import String
 from visualization_msgs.msg import Marker, MarkerArray
 
+from ._geometry import _yaw_from_quaternion
 from .replan_scenarios import get_scenario, ROBOT_COLORS
 
 
@@ -159,11 +160,7 @@ def box_sdf(name, x, y, size_x, size_y, size_z, color):
 
 def yaw_from_odometry(odometry):
     """Return the planar yaw from odometry."""
-    orientation = odometry.pose.pose.orientation
-    return atan2(
-        2.0 * (orientation.w * orientation.z + orientation.x * orientation.y),
-        1.0 - 2.0 * (orientation.y * orientation.y + orientation.z * orientation.z),
-    )
+    return _yaw_from_quaternion(odometry.pose.pose.orientation)
 
 
 def spawn_bar(world_name, scenario):
@@ -205,7 +202,7 @@ def spawn_succeeded(result):
 
 
 class ReplanObstacleDemo(Node):
-    """Run the two-robot replanning demo."""
+    """Run the obstacle replanning demo."""
 
     def __init__(self):
         super().__init__('replan_obstacle_demo')
@@ -213,9 +210,6 @@ class ReplanObstacleDemo(Node):
         self.scenario = get_scenario(scenario_name)
         self.robot_layout = {
             robot.name: robot.pose for robot in self.scenario.robots
-        }
-        self.robot_goals = {
-            robot.name: robot.goal for robot in self.scenario.robots
         }
         self.world_name = self.declare_parameter(
             'world_name', self.scenario.world_name
@@ -293,16 +287,17 @@ class ReplanObstacleDemo(Node):
                 reliable_transient_qos,
             )
         )
-        self.marker_publisher = self.create_publisher(
-            MarkerArray,
-            '/replan_scenario/markers',
-            reliable_transient_qos,
-        )
         if self.scenario.name == 'junction':
             self.mission = self.create_publisher(String, '/aisle/mission', reliable_transient_qos)
             self.mission.publish(String(data='ready'))
+        else:
+            self.marker_publisher = self.create_publisher(
+                MarkerArray,
+                '/replan_scenario/markers',
+                reliable_transient_qos,
+            )
+            self.marker_timer = self.create_timer(0.5, self.publish_markers)
         self.timer = self.create_timer(0.25, self.tick)
-        self.marker_timer = self.create_timer(0.5, self.publish_markers)
 
     def receive_map(self, msg):
         self.map_ready = (
@@ -396,7 +391,7 @@ class ReplanObstacleDemo(Node):
         self.get_logger().info(f'Junction delivery {outcome}')
 
     def nav2_servers_are_active(self):
-        """Check whether both Nav2 servers are active."""
+        """Check whether all Nav2 servers are active."""
         for robot_name, client in self.nav2_lifecycle_clients.items():
             future = self.nav2_state_futures.get(robot_name)
             if future is not None and future.done():
@@ -454,9 +449,9 @@ class ReplanObstacleDemo(Node):
                 and action_servers_ready
                 and nav2_active
             ):
-                for robot_name, (goal_x, goal_y) in self.robot_goals.items():
-                    yaw = 0.0 if self.scenario.name == 'junction' else pi / 2.0
-                    goal = make_navigation_goal(goal_x, goal_y, yaw)
+                for robot in self.scenario.robots:
+                    robot_name = robot.name
+                    goal = make_navigation_goal(*robot.goal, yaw=robot.pose[2])
                     future = self.navigation_clients[robot_name].send_goal_async(goal)
                     future.add_done_callback(
                         lambda result, name=robot_name: self.receive_goal_response(

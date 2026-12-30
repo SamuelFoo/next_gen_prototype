@@ -16,10 +16,10 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPException
+from io import BytesIO
 import json
 from time import monotonic
 
-import cv2
 from nav_msgs.msg import OccupancyGrid
 import numpy as np
 import rclpy
@@ -30,8 +30,8 @@ from rmf_prototype_msgs.msg import Plan, PlanError, Progress
 from sensor_msgs.msg import CompressedImage, Image
 from std_msgs.msg import String
 
-from ._motion import _occupied
-from ._vision import _classify
+from ._geometry import _occupied
+from ._vision import _camera_image, _classify
 
 
 _WAIT = 2.0
@@ -44,33 +44,39 @@ class _MotionWait(Node):
     def __init__(self):
         super().__init__('motion_wait')
         self.policy = self.declare_parameter('policy', 'immediate').value
-        self.port = self.declare_parameter('port', 11437).value
         self.plan = self.reached = self.route = None
         self.pending = self.center = self.image = self.job = None
         self.last_map = self.next_query = 0.0
         self.started = 0.0
-        self.pool = ThreadPoolExecutor(max_workers=1)
+        self.pool = None
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.output = self.create_publisher(PlanError, 'plan/error', latched)
         self.status = self.create_publisher(String, 'motion/decision', 10)
+        self.create_subscription(PlanError, 'motion/blocked', self._blocked, latched)
+        if self.policy == 'immediate':
+            return
+
         self.create_subscription(Plan, 'plan', self._plan, latched)
         self.create_subscription(Progress, 'plan/progress', self._progress, latched)
         self.create_subscription(OccupancyGrid, '/map', self._map, latched)
-        self.create_subscription(PlanError, 'motion/blocked', self._blocked, latched)
         if self.policy == 'vision':
+            self.port = self.declare_parameter('port', 11437).value
+            self.pool = ThreadPoolExecutor(max_workers=1)
             self.frames = self.create_publisher(CompressedImage, 'motion/input/compressed', 5)
             self.activity = self.create_publisher(String, 'motion/activity', 10)
-            self.create_subscription(Image, 'inner/camera/image', self._camera,
-                                     qos_profile_sensor_data)
+            self.create_subscription(
+                Image, 'inner/camera/image', self._camera, qos_profile_sensor_data
+            )
         self.create_timer(0.02, self._tick)
 
     def _plan(self, plan):
         if self.plan is None or plan.plan_id != self.plan.plan_id:
             if self.pending:
                 self._finish('superseded')
-            self.reached = self.center = self.route = None
+            self.reached = self.center = None
             self.next_query = 0.0
         self.plan = plan
+        self.waypoints = np.array([wp.position for wp in plan.waypoints])
 
     def _progress(self, progress):
         if self.plan and progress.plan_id == self.plan.plan_id:
@@ -89,8 +95,7 @@ class _MotionWait(Node):
         self.last_map = now
         # Progress can advance during a wait. Check the route that triggered it.
         if not self.pending:
-            points = self.plan.waypoints[self.reached:]
-            self.route = np.array([wp.position for wp in points])
+            self.route = self.waypoints[self.reached:]
         hits = _occupied(grid, self.route, 0.49) if len(self.route) > 1 else ()
         if not len(hits):
             self.center = None
@@ -112,16 +117,18 @@ class _MotionWait(Node):
 
     def _query(self, now):
         # Start during the executor's debounce period. Never queue stale frames.
-        image = self.image
-        if (self.job or now < self.next_query or image is None or now - self.received > 0.2
-                or not image.width or image.encoding != 'rgb8' or image.step < image.width * 3
-                or len(image.data) != image.height * image.step or not image.data):
+        if (self.job or now < self.next_query or self.image is None
+                or now - self.received > 0.2):
             self.center = None
             return
-        rows = np.frombuffer(image.data, np.uint8).reshape(image.height, image.step)
-        rgb = rows[:, :image.width * 3].reshape(image.height, image.width, 3)
-        jpeg = cv2.imencode('.jpg', rgb[:, :, ::-1])[1].tobytes()
-        self.frames.publish(CompressedImage(header=image.header, format='jpeg', data=jpeg))
+        image = _camera_image(self.image)
+        if image is None:
+            self.center = None
+            return
+        buffer = BytesIO()
+        image.save(buffer, 'JPEG', quality=95)
+        jpeg = buffer.getvalue()
+        self.frames.publish(CompressedImage(header=self.image.header, format='jpeg', data=jpeg))
         self.subject = self.center
         self.started = now
         self.job = self.pool.submit(_classify, jpeg, self.port, _INFERENCE_TIMEOUT)
@@ -133,7 +140,6 @@ class _MotionWait(Node):
             self._finish('replan')
         now = monotonic()
         if (self.policy == 'immediate' or error.error.code != PlanError.CODE_PATH_BLOCKED
-                or not error.error.message.startswith('Updated map blocks the remaining route')
                 or not self.plan or self.plan.plan_id != error.plan_id
                 or self.center is None or now - self.last_map > 0.6):
             self.output.publish(error)
@@ -143,13 +149,12 @@ class _MotionWait(Node):
         self.deadline = now + _WAIT
         if self.policy == 'fixed':
             self.status.publish(String(data='wait (fixed)'))
-        elif self.policy == 'vision' and now - self.started < _INFERENCE_TIMEOUT:
-            if self.job:
-                self.status.publish(String(data='wait (inference)'))
-            else:
-                self._decide()
-        else:
+        elif now - self.started >= _INFERENCE_TIMEOUT:
             self._finish('replan')
+        elif self.job:
+            self.status.publish(String(data='wait (inference)'))
+        else:
+            self._decide()
 
     def _decide(self):
         if self.label in ('passing', 'temporary'):
@@ -202,7 +207,8 @@ def main():
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
-        node.pool.shutdown(wait=False, cancel_futures=True)
+        if node.pool:
+            node.pool.shutdown(wait=False, cancel_futures=True)
         node.destroy_node()
         rclpy.try_shutdown()
 

@@ -34,28 +34,29 @@ from std_msgs.msg import String
 from visualization_msgs.msg import Marker, MarkerArray
 
 from ._junction_markers import _actors, _fixtures, _observation, _route
+from ._vision import _camera_image
 from ._visitor import _visitor_meshes
 from .motion_wait import _INFERENCE_TIMEOUT, _WAIT
 
-SCENE = '/aisle/scene'
-SCAN = '/map/region_updates'
-PATH = '/robot1/path_markers'
-MISSION = '/aisle/mission'
-CAMERA = '/robot1/inner/camera/image'
-INPUT = '/robot1/motion/input/compressed'
-REPLY = '/robot1/motion/activity'
-DECISION = '/robot1/motion/decision'
-SOURCE = {
-    SCENE: PoseArray,
-    SCAN: MapRegionUpdate,
-    PATH: MarkerArray,
-    MISSION: String,
-    CAMERA: Image,
-    INPUT: CompressedImage,
-    REPLY: String,
-    DECISION: String,
+_SCENE = '/aisle/scene'
+_SCAN = '/map/region_updates'
+_PATH = '/robot1/path_markers'
+_MISSION = '/aisle/mission'
+_CAMERA = '/robot1/inner/camera/image'
+_INPUT = '/robot1/motion/input/compressed'
+_REPLY = '/robot1/motion/activity'
+_DECISION = '/robot1/motion/decision'
+_SOURCE = {
+    _SCENE: PoseArray,
+    _SCAN: MapRegionUpdate,
+    _PATH: MarkerArray,
+    _MISSION: String,
+    _CAMERA: Image,
+    _INPUT: CompressedImage,
+    _REPLY: String,
+    _DECISION: String,
 }
-DISPLAYS = {
+_DISPLAYS = {
     'warehouse': MarkerArray,
     'actors': MarkerArray,
     'observation': MarkerArray,
@@ -112,15 +113,15 @@ class _Display:
         self.next_draw = 0
 
     def consume(self, topic, msg, now):
-        if topic == SCENE:
+        if topic == _SCENE:
             yield 'actors', _actors(msg.poses, self.meshes)
             self.position = msg.poses[0].position.x
             if now < self.next_draw:
                 return
-        elif topic == SCAN:
+        elif topic == _SCAN:
             yield 'observation', _observation(msg)
             return
-        elif topic == PATH:
+        elif topic == _PATH:
             for m in msg.markers:
                 if m.type == Marker.LINE_STRIP and m.points:
                     self.plan += 1
@@ -128,16 +129,16 @@ class _Display:
                     break
             else:
                 return
-        elif topic == MISSION:
+        elif topic == _MISSION:
             self.mission = msg.data
-        elif topic == CAMERA:
+        elif topic == _CAMERA:
             self.camera = msg
             return
-        elif topic == INPUT:
+        elif topic == _INPUT:
             self.frame = Pillow.open(BytesIO(msg.data)).resize((168, 126))
             self.candidate = None
             return
-        elif topic == REPLY:
+        elif topic == _REPLY:
             # Only show a prefetched reply if the executor also reports a blockage.
             result = json.loads(msg.data)
             if result['current']:
@@ -148,15 +149,15 @@ class _Display:
                     'time': now,
                 }
             return
-        elif topic == DECISION:
+        elif topic == _DECISION:
             if not self.event or self.event['action'] != 'wait':
                 self.event = {'plan': self.plan, 'started': now}
                 if self.policy == 'vision':
                     self.event['image'] = self.frame
-                elif self.camera and self.camera.encoding == 'rgb8':
-                    size = self.camera.width, self.camera.height
-                    image = Pillow.frombytes('RGB', size, self.camera.data.tobytes())
-                    self.event['image'] = image.resize((168, 126))
+                elif self.camera:
+                    image = _camera_image(self.camera)
+                    if image:
+                        self.event['image'] = image.resize((168, 126))
             if self.candidate and now - self.candidate['time'] <= _INFERENCE_TIMEOUT:
                 self.event.update(self.candidate)
             self.candidate = None
@@ -271,19 +272,23 @@ def main():
         name: node.create_publisher(
             kind, '/aisle/' + name, latched if name in ('warehouse', 'plan') else 3
         )
-        for name, kind in DISPLAYS.items()
+        for name, kind in _DISPLAYS.items()
     }
 
     def receive(topic, msg):
         for name, data in display.consume(topic, msg, monotonic()):
             publishers[name].publish(data)
 
-    for topic, kind in SOURCE.items():
+    for topic, kind in _SOURCE.items():
+        if topic == _CAMERA and policy == 'vision':
+            continue
+        if topic in (_INPUT, _REPLY) and policy != 'vision':
+            continue
         node.create_subscription(
             kind,
             topic,
             partial(receive, topic),
-            latched if topic in (PATH, MISSION) else qos_profile_sensor_data,
+            latched if topic in (_PATH, _MISSION) else qos_profile_sensor_data,
         )
     publishers['warehouse'].publish(_fixtures(obstacle))
     try:

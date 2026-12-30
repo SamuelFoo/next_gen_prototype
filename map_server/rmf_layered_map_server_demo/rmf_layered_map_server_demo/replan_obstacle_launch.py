@@ -79,7 +79,6 @@ def generate_replan_launch_description(
     scenario_config = get_scenario(scenario_name)
     demo_share = get_package_share_directory('rmf_layered_map_server_demo')
     nav2_share = get_package_share_directory('sp_demo_nav2_bringup')
-    traffic_share = get_package_share_directory('rmf_nav2_traffic')
 
     default_params = os.path.join(nav2_share, 'params', 'nav2_multirobot_params_all.yaml')
     junction = scenario_name == 'junction'
@@ -192,6 +191,10 @@ def generate_replan_launch_description(
     ]
 
     if junction or policy == 'vision':
+        # Match the nested Gazebo launch for the camera bridge and world commands.
+        policy_actions.append(SetEnvironmentVariable(
+            'GZ_PARTITION', os.environ.get('GZ_PARTITION', 'sim')
+        ))
         sim = get_package_share_directory('nav2_minimal_tb3_sim')
         model = _camera_model(os.path.join(sim, 'urdf', 'gz_waffle.sdf.xacro'))
         path = work / 'motion.sdf.xacro'
@@ -313,6 +316,7 @@ def generate_replan_launch_description(
     )
     remappings = []
     if junction or policy != 'immediate':
+        # Nav2 aborts use the same error code. Only remap the executor's publisher.
         remappings.append(('/robot1/plan/error', '/robot1/motion/blocked'))
         policy_actions.append(Node(
             package='rmf_layered_map_server_demo', executable='motion_wait',
@@ -327,15 +331,16 @@ def generate_replan_launch_description(
         remappings=remappings,
         output='both',
     )
-    agents = os.path.join(traffic_share, 'config', 'config.yaml')
+    traffic_args = []
     if junction:
-        agents = str(work / 'agents.yaml')
-        Path(agents).write_text('agents:\n  robot1:\n')
+        agents = work / 'agents.yaml'
+        traffic_args = ['-c', str(agents)]
+        agents.write_text('agents:\n  robot1:\n')
     nav2_traffic = Node(
         package='rmf_nav2_traffic',
         executable='nav2_traffic',
         name='nav2_traffic',
-        arguments=['-c', agents],
+        arguments=traffic_args,
         output='both',
         parameters=[{'use_sim_time': True}],
     )
@@ -390,8 +395,6 @@ def generate_replan_launch_description(
 
     return LaunchDescription([
         *declarations,
-        # Match the nested Gazebo launch for the camera bridge and world commands.
-        SetEnvironmentVariable('GZ_PARTITION', os.environ.get('GZ_PARTITION', 'sim')),
         *policy_actions,
         nav2_simulation,
         layered_map_server,
