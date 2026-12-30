@@ -18,13 +18,15 @@ import base64
 import json
 from urllib.request import Request, urlopen
 
-_LABELS = {'A': 'stationary', 'B': 'passing', 'C': 'temporary', 'D': 'uncertain'}
+_LABELS = ('passing', 'temporary', 'stationary', 'uncertain')
 _PROMPT = (
-    'Look at the subject in the center of the view. What is its activity in the latest image? '
-    'A: parked, unattended, standing still or installed in place. '
-    'B: actively travelling, being ridden, walking or carried. '
-    'C: stopped temporarily in traffic or at a crossing. '
-    'D: unclear. Use the surroundings and pose. Reply with one letter.'
+    'Classify the activity of the subject in the center of the view '
+    'using its pose and surroundings.\n'
+    'passing: actively travelling, walking, being ridden or carried\n'
+    'temporary: stopped temporarily in traffic or at a crossing\n'
+    'stationary: parked, unattended, standing still or installed in place\n'
+    'uncertain: unclear\n'
+    'Reply with the label only.'
 )
 
 
@@ -54,4 +56,4 @@ def _classify(jpeg, port, timeout):
         answer = json.load(response)['choices'][0]['message']['content']
     if answer not in _LABELS:
         raise ValueError(f'Unexpected answer {answer!r}')
-    return _LABELS[answer]
+    return answer
