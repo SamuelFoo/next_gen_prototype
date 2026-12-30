@@ -47,7 +47,7 @@ def _camera_model(source):
         raise ValueError('The demo camera needs a base_link')
     base.append(ET.fromstring("""
         <sensor name="motion_camera" type="camera">
-          <pose>0.15 0 0.28 0 0 0</pose>
+          <pose>0.15 0 0.65 0 0 0</pose>
           <always_on>true</always_on>
           <update_rate>15</update_rate>
           <topic>$(arg namespace)/camera/image</topic>
@@ -71,7 +71,7 @@ def _robots_argument(scenario):
     )
 
 
-def generate_replan_launch_description(scenario_name, motion_case='off', motion_wait=False):
+def generate_replan_launch_description(scenario_name, policy='immediate'):
     """Build the replanning launch description."""
     scenario_config = get_scenario(scenario_name)
     demo_share = get_package_share_directory('rmf_layered_map_server_demo')
@@ -102,9 +102,6 @@ def generate_replan_launch_description(scenario_name, motion_case='off', motion_
     demo_params_file = RewrittenYaml(
         source_file=params_file,
         param_rewrites={
-            # The traffic bridge checks the last AMCL pose when Nav2 reports success.
-            'amcl.ros__parameters.update_min_a': '0.05',
-            'amcl.ros__parameters.update_min_d': '0.05',
             (
                 'controller_server.ros__parameters.general_goal_checker.'
                 'stateful'
@@ -112,10 +109,6 @@ def generate_replan_launch_description(scenario_name, motion_case='off', motion_
             (
                 'controller_server.ros__parameters.general_goal_checker.'
                 'xy_goal_tolerance'
-            ): '0.10',
-            (
-                'controller_server.ros__parameters.general_goal_checker.'
-                'yaw_goal_tolerance'
             ): '0.10',
             (
                 'controller_server.ros__parameters.FollowPath.'
@@ -180,16 +173,16 @@ def generate_replan_launch_description(scenario_name, motion_case='off', motion_
         ),
     ]
 
-    camera_actions = []
+    policy_actions = []
     model_args = []
-    if motion_case != 'off':
+    if policy == 'vision':
         sim = get_package_share_directory('nav2_minimal_tb3_sim')
         model = _camera_model(os.path.join(sim, 'urdf', 'gz_waffle.sdf.xacro'))
         directory = tempfile.TemporaryDirectory()
         path = os.path.join(directory.name, 'motion.sdf.xacro')
         model.write(path)
         model_args.append('robot_sdf:=' + path)
-        camera_actions = [
+        policy_actions = [
             RegisterEventHandler(OnShutdown(on_shutdown=[
                 OpaqueFunction(function=lambda context: directory.cleanup())
             ])),
@@ -203,7 +196,7 @@ def generate_replan_launch_description(scenario_name, motion_case='off', motion_
             Node(
                 package='tf2_ros', executable='static_transform_publisher',
                 namespace='robot1/inner',
-                arguments=['--x', '0.15', '--z', '0.28', '--roll', '-1.570796327',
+                arguments=['--x', '0.15', '--z', '0.65', '--roll', '-1.570796327',
                            '--yaw', '-1.570796327', '--frame-id', 'base_link',
                            '--child-frame-id', 'motion_optical'],
                 remappings=[('/tf_static', 'tf_static')],
@@ -287,21 +280,18 @@ def generate_replan_launch_description(scenario_name, motion_case='off', motion_
         output='both',
     )
     remappings = []
-    if motion_wait:
-        if motion_case == 'off':
-            raise ValueError('motion_wait requires a camera-enabled motion_case')
+    if policy != 'immediate':
         remappings.append(('/robot1/plan/error', '/robot1/motion/blocked'))
-        camera_actions.append(Node(
+        policy_actions.append(Node(
             package='rmf_layered_map_server_demo', executable='motion_wait',
             namespace='robot1', output='screen',
+            parameters=[{'policy': policy}],
             on_exit=EmitEvent(event=Shutdown(reason='Motion wait relay stopped')),
         ))
     plan_executor = Node(
         package='rmf_plan_executor',
         executable='rmf_plan_executor',
         name='rmf_plan_executor',
-        # Allow half a 1 m planning cell on the 0.10 m and 0.03 m maps.
-        parameters=[{'blur_radius': 5.0 if scenario_name == 'simple' else 17.0}],
         remappings=remappings,
         output='both',
     )
@@ -329,8 +319,6 @@ def generate_replan_launch_description(scenario_name, motion_case='off', motion_
                 output='screen',
                 parameters=[{
                     'scenario': scenario_name,
-                    'motion_case': motion_case,
-                    'use_sim_time': motion_case != 'off',
                     'world_name': ParameterValue(world_name, value_type=str),
                     'spawn_delay_sec': ParameterValue(
                         spawn_delay_sec, value_type=float
@@ -367,7 +355,7 @@ def generate_replan_launch_description(scenario_name, motion_case='off', motion_
         *declarations,
         # Match the nested Gazebo launch for the camera bridge and world commands.
         SetEnvironmentVariable('GZ_PARTITION', os.environ.get('GZ_PARTITION', 'sim')),
-        *camera_actions,
+        *policy_actions,
         nav2_simulation,
         layered_map_server,
         region_visualizer,

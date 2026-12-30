@@ -35,7 +35,7 @@ By default, the demo opens three robot-local RViz windows and one combined-map v
 
 This demo connects the layered map server to the path server, plan executor, and Nav2 traffic bridge. It exercises the `CODE_PATH_BLOCKED` replanning flow from [PR #39](https://github.com/open-rmf/next_gen_prototype/pull/39).
 
-The [obstacle motion demo](docs/motion_replay.md) supports offline comparisons and an optional bounded wait before robot1 requests a new plan.
+You can [compare immediate replanning, a fixed wait and a local vision model](docs/motion_wait.md) for robot1.
 
 The default scenario is a simple room with no aisles:
 
@@ -66,8 +66,6 @@ The expected sequence in the global RViz window is:
 4. The path server publishes a new plan using the updated map.
 
 The path server conservatively downsamples the `0.1 m` simple-room map and the `0.03 m` warehouse map to its `1.0 m` PiBT planning resolution. Any planning cell containing an occupied source cell remains occupied. Replan reports have a two-second cooldown to prevent oscillation.
-
-The executor measures `blur_radius` in source map cells. The demo uses 5 cells in the simple room and 17 in the warehouse to give Nav2 about half a planning cell on either side of the route. Use a release build of the executor for the larger warehouse grid.
 
 Useful launch arguments:
 

@@ -24,8 +24,7 @@ from rmf_layered_map_server_demo.replan_obstacle_launch import (
 def _launch_scenario(context):
     scenario = LaunchConfiguration('scenario').perform(context)
     return generate_replan_launch_description(
-        scenario, LaunchConfiguration('motion_case').perform(context),
-        LaunchConfiguration('motion_wait').perform(context) == 'true',
+        scenario, LaunchConfiguration('policy').perform(context)
     ).entities
 
 
@@ -39,13 +38,8 @@ def generate_launch_description():
             description='Replanning environment to launch.',
         ),
         DeclareLaunchArgument(
-            'motion_case', default_value='off',
-            choices=['off', 'bar', 'parcel', 'crossing', 'door'],
-            description='Enable the RGB camera and select a replay target.',
-        ),
-        DeclareLaunchArgument(
-            'motion_wait', default_value='false', choices=['true', 'false'],
-            description='Try a bounded wait for robot1 before requesting a new plan.',
+            'policy', default_value='immediate', choices=['immediate', 'fixed', 'vision'],
+            description='When to report a map blockage on the route of robot1.',
         ),
         OpaqueFunction(function=_launch_scenario),
     ])
