@@ -1,0 +1,78 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Map
+      Name: Recorded map
+      Enabled: true
+      Topic:
+        Durability Policy: Volatile
+        Value: /motion/map
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Scripted obstacle and robots
+      Enabled: false
+      Topic:
+        Value: /motion/scenario
+    - Class: rviz_default_plugins/Marker
+      Name: Original route (amber wait, purple replan)
+      Enabled: true
+      Topic:
+        Value: /motion/route
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Observed motion
+      Enabled: true
+      Topic:
+        Value: /motion/tracks
+    - Class: rviz_default_plugins/Image
+      Name: Projected lidar
+      Enabled: true
+      Topic:
+        Value: /motion/projection
+  Enabled: true
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: map
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/Interact
+      Hide Inactive Objects: true
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/FocusCamera
+    - Class: rviz_default_plugins/Measure
+      Line color: 128; 128; 0
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Enable Stereo Rendering:
+        Stereo Eye Separation: 0.06
+        Stereo Focal Distance: 1
+        Swap Stereo Eyes: false
+        Value: false
+      Invert Z Axis: false
+      Name: Current View
+      Near Clip Distance: 0.01
+      Scale: 18
+      Target Frame: <Fixed Frame>
+      Value: TopDownOrtho (rviz_default_plugins)
+      X: 0
+      Y: 0
+    Saved: ~
+Window Geometry:
+  Displays:
+    collapsed: false
+  Height: 900
+  Hide Left Dock: false
+  Hide Right Dock: false
+  Views:
+    collapsed: false
+  Width: 1200
+  X: 180
+  Y: 90

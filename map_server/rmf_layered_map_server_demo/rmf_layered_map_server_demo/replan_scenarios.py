@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import pi
 
 
@@ -92,3 +92,23 @@ def get_scenario(name):
         raise ValueError(
             f'Unknown replanning scenario {name!r}; choose one of: {choices}'
         ) from error
+
+
+def obstacle_at(scenario, case, elapsed):
+    """Return the scripted prop at simulation time since spawn."""
+    if case in ('off', 'bar'):
+        return scenario
+    robot = next(r for r in scenario.robots if r.name == 'robot1')
+    y = scenario.bar_center[1]
+    x0, y0, _ = robot.pose
+    x = x0 + (robot.goal[0] - x0) * (y - y0) / (robot.goal[1] - y0)
+    size = (0.5, 0.5, 0.45)
+    if case == 'crossing':
+        # A pedestrian-sized target pauses across the path for one second.
+        x += -1.2 + 0.6 * (min(elapsed, 2.0) + min(2.0, max(0.0, elapsed - 3.0)))
+        size = (0.45, 0.45, 1.7)
+    elif case == 'door':
+        # Sliding panel opens partway, stalls, then finishes opening.
+        x += 0.6 * (min(elapsed, 1.0) + min(1.5, max(0.0, elapsed - 4.0)))
+        size = (1.5, 0.15, 2.0)
+    return replace(scenario, bar_name='motion_' + case, bar_center=(x, y), bar_size=size)

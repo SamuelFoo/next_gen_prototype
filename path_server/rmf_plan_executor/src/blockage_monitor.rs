@@ -34,6 +34,8 @@ impl BlockageMonitor {
 
     pub(crate) fn observe(&mut self, blocked: bool, plan_id: &PlanId, now: Instant) -> bool {
         if !blocked {
+            // A short wait may have kept this plan active after the last report.
+            self.reported_plan = None;
             self.blocked_since = None;
             return false;
         }
@@ -264,6 +266,11 @@ mod tests {
         assert!(monitor.observe(true, &plan_id, start + BLOCKAGE_DEBOUNCE));
         let later = start + BLOCKAGE_DEBOUNCE + REPLAN_COOLDOWN;
         assert!(!monitor.observe(true, &plan_id, later));
+
+        // A second obstruction on the same plan must still be reported.
+        assert!(!monitor.observe(false, &plan_id, later));
+        assert!(!monitor.observe(true, &plan_id, later));
+        assert!(monitor.observe(true, &plan_id, later + BLOCKAGE_DEBOUNCE));
     }
 
     #[test]

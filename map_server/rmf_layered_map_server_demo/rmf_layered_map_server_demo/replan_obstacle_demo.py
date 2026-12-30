@@ -16,6 +16,7 @@ from math import atan2, cos, pi, sin
 import subprocess
 import time
 
+from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import Point
 from lifecycle_msgs.msg import State
 from lifecycle_msgs.srv import GetState
@@ -28,7 +29,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rmf_prototype_msgs.msg import Plan
 from visualization_msgs.msg import Marker, MarkerArray
 
-from .replan_scenarios import get_scenario, ROBOT_COLORS
+from .replan_scenarios import get_scenario, obstacle_at, ROBOT_COLORS
 
 
 ROBOT_MARKER_Z = 0.40
@@ -173,24 +174,17 @@ def spawn_bar(world_name, scenario):
         *scenario.bar_size,
         color=(0.95, 0.05, 0.05, 1.0),
     )
-    request = f'sdf: "{sdf}"'
+    return _world_request(world_name, 'create', 'EntityFactory', f'sdf: "{sdf}"')
+
+
+def _world_request(world, service, kind, request):
     return subprocess.run(
         [
-            'gz',
-            'service',
-            '-s',
-            f'/world/{world_name}/create',
-            '--reqtype',
-            'gz.msgs.EntityFactory',
-            '--reptype',
-            'gz.msgs.Boolean',
-            '--timeout',
-            '1000',
-            '--req',
-            request,
+            'gz', 'service', '-s', f'/world/{world}/{service}',
+            '--reqtype', f'gz.msgs.{kind}', '--reptype', 'gz.msgs.Boolean',
+            '--timeout', '1000', '--req', request,
         ],
         capture_output=True,
-        check=False,
         text=True,
         timeout=3.0,
     )
@@ -208,7 +202,10 @@ class ReplanObstacleDemo(Node):
     def __init__(self):
         super().__init__('replan_obstacle_demo')
         scenario_name = self.declare_parameter('scenario', 'simple').value
-        self.scenario = get_scenario(scenario_name)
+        self.motion_case = self.declare_parameter('motion_case', 'off').value
+        self.layout = get_scenario(scenario_name)
+        self.scenario = obstacle_at(self.layout, self.motion_case, 0.0)
+        self.motion_start = None
         self.robot_layout = {
             robot.name: robot.pose for robot in self.scenario.robots
         }
@@ -336,7 +333,7 @@ class ReplanObstacleDemo(Node):
             self.spawn_at = time.monotonic() + self.spawn_delay_sec
             self.state = 'waiting_to_spawn'
             self.get_logger().info(
-                f'Initial plans are active; spawning the blocking bar in '
+                f'Initial plans are active; spawning the obstacle in '
                 f'{self.spawn_delay_sec:.1f}s'
             )
 
@@ -407,7 +404,36 @@ class ReplanObstacleDemo(Node):
 
         return len(self.nav2_active) == len(self.robot_layout)
 
+    def _move_prop(self):
+        """Apply the scripted pose independently of plan changes."""
+        elapsed = (self.get_clock().now() - self.motion_start).nanoseconds / 1e9
+        target = obstacle_at(self.layout, self.motion_case, elapsed)
+        if target == self.scenario:
+            return
+        x, y = target.bar_center
+        z = target.bar_size[2] / 2
+        request = (f'name: "{target.bar_name}" position: {{x: {x} y: {y} z: {z}}} '
+                   'orientation: {w: 1}')
+        try:
+            result = _world_request(self.world_name, 'set_pose', 'Pose', request)
+            if spawn_succeeded(result):
+                self.scenario = target
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        self.get_logger().warning('Gazebo did not confirm the scripted pose')
+
     def tick(self):
+        if self.motion_start is not None:
+            self._move_prop()
+            goal = self.goal_handles.get('robot1')
+            if (
+                self.state == 'waiting_for_replan'
+                and goal is not None
+                and goal.status == GoalStatus.STATUS_SUCCEEDED
+            ):
+                self.get_logger().info('robot1 reached its goal on the original plan')
+                self.state = 'complete'
         now = time.monotonic()
         if (
             not self.timeout_logged
@@ -471,11 +497,10 @@ class ReplanObstacleDemo(Node):
                 return
 
             self.bar_spawned = True
+            if self.motion_case in ('crossing', 'door'):
+                self.motion_start = self.get_clock().now()
             self.state = 'waiting_for_replan'
-            self.get_logger().info(
-                f'Spawned bar at {self.scenario.bar_center}; '
-                'waiting for CODE_PATH_BLOCKED'
-            )
+            self.get_logger().info(f'Spawned obstacle at {self.scenario.bar_center}')
 
     def publish_markers(self):
         markers = [
