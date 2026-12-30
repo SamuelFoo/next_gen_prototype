@@ -152,8 +152,8 @@ class _MotionWait(Node):
             self._finish('replan')
 
     def _decide(self):
-        if self.label == 'person':
-            self.status.publish(String(data='wait (person)'))
+        if self.label in ('passing', 'temporary'):
+            self.status.publish(String(data=f'wait ({self.label})'))
         else:
             self._finish('replan')
 

@@ -56,7 +56,7 @@ def test_late_reply_cannot_hold_a_replacement_plan():
 
     # The same cell can also be blocked on the new route.
     relay.center = relay.subject.copy()
-    relay.job.set_result('person')
+    relay.job.set_result('passing')
     relay._tick()
     relay.output.publish.assert_not_called()
     assert relay.pending is None

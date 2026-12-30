@@ -18,11 +18,13 @@ import base64
 import json
 from urllib.request import Request, urlopen
 
-_LABELS = ('person', 'cargo', 'unknown')
+_LABELS = {'A': 'stationary', 'B': 'passing', 'C': 'temporary', 'D': 'uncertain'}
 _PROMPT = (
-    'Identify the object in the center of the image. Answer person if you see '
-    'a human standing or walking in the aisle, cargo for a pallet or stack of '
-    'boxes, or unknown for anything else. Ignore the floor and shelving.'
+    'Look at the subject in the center of the view. What is its activity in the latest image? '
+    'A: parked, unattended, standing still or installed in place. '
+    'B: actively travelling, being ridden, walking or carried. '
+    'C: stopped temporarily in traffic or at a crossing. '
+    'D: unclear. Use the surroundings and pose. Reply with one letter.'
 )
 
 
@@ -52,4 +54,4 @@ def _classify(jpeg, port, timeout):
         answer = json.load(response)['choices'][0]['message']['content']
     if answer not in _LABELS:
         raise ValueError(f'Unexpected answer {answer!r}')
-    return answer
+    return _LABELS[answer]
