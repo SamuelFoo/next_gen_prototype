@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <asset>
+    <created>2026-12-28T00:00:00</created><modified>2026-12-28T00:00:00</modified>
+    <unit name="meter" meter="1"/><up_axis>Z_UP</up_axis>
+  </asset>
+  <library_images><image id="icon"><init_from>dispatch.png</init_from></image></library_images>
+  <library_effects><effect id="sign"><profile_COMMON>
+    <newparam sid="surf"><surface type="2D"><init_from>icon</init_from></surface></newparam>
+    <newparam sid="sam"><sampler2D><source>surf</source></sampler2D></newparam>
+    <technique sid="standard"><lambert>
+      <diffuse><texture texture="sam" texcoord="UVMap"/></diffuse>
+    </lambert></technique>
+  </profile_COMMON></effect></library_effects>
+  <library_materials><material id="board"><instance_effect url="#sign"/></material></library_materials>
+  <library_geometries><geometry id="plate"><mesh>
+    <source id="pos">
+      <float_array id="positions" count="12">0 1.04 -0.26 0 -1.04 -0.26 0 -1.04 0.26 0 1.04 0.26</float_array>
+      <technique_common><accessor source="#positions" count="4" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common>
+    </source>
+    <source id="normal">
+      <float_array id="normals" count="3">-1 0 0</float_array>
+      <technique_common><accessor source="#normals" count="1" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common>
+    </source>
+    <source id="uv">
+      <float_array id="coords" count="8">0 0 1 0 1 1 0 1</float_array>
+      <technique_common><accessor source="#coords" count="4" stride="2"><param name="S" type="float"/><param name="T" type="float"/></accessor></technique_common>
+    </source>
+    <vertices id="verts"><input semantic="POSITION" source="#pos"/></vertices>
+    <triangles count="2" material="board">
+      <input semantic="VERTEX" source="#verts" offset="0"/>
+      <input semantic="NORMAL" source="#normal" offset="1"/>
+      <input semantic="TEXCOORD" source="#uv" offset="2" set="0"/>
+      <p>0 0 0 1 0 1 2 0 2 0 0 0 2 0 2 3 0 3</p>
+    </triangles>
+  </mesh></geometry></library_geometries>
+  <library_visual_scenes><visual_scene id="scene">
+    <node id="dispatch"><instance_geometry url="#plate"><bind_material><technique_common>
+      <instance_material symbol="board" target="#board"><bind_vertex_input semantic="UVMap" input_semantic="TEXCOORD" input_set="0"/></instance_material>
+    </technique_common></bind_material></instance_geometry></node>
+  </visual_scene></library_visual_scenes>
+  <scene><instance_visual_scene url="#scene"/></scene>
+</COLLADA>

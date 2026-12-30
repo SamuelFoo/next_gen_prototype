@@ -24,7 +24,8 @@ from rmf_layered_map_server_demo.replan_obstacle_launch import (
 def _launch_scenario(context):
     scenario = LaunchConfiguration('scenario').perform(context)
     return generate_replan_launch_description(
-        scenario, LaunchConfiguration('policy').perform(context)
+        scenario, LaunchConfiguration('policy').perform(context),
+        LaunchConfiguration('obstacle').perform(context),
     ).entities
 
 
@@ -34,12 +35,17 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'scenario',
             default_value='simple',
-            choices=['simple', 'warehouse'],
+            choices=['simple', 'warehouse', 'junction'],
             description='Replanning environment to launch.',
         ),
         DeclareLaunchArgument(
             'policy', default_value='immediate', choices=['immediate', 'fixed', 'vision'],
             description='When to report a map blockage on the route of robot1.',
+        ),
+        DeclareLaunchArgument(
+            'obstacle', default_value='pedestrian',
+            choices=['pedestrian', 'pallet', 'moving_trolley', 'parked_trolley'],
+            description='Obstacle at the crossing in the junction scenario.',
         ),
         OpaqueFunction(function=_launch_scenario),
     ])

@@ -1,0 +1,143 @@
+Panels: []
+Visualization Manager:
+  Class: ''
+  Displays:
+  - Alpha: 1
+    Binary representation: false
+    Binary threshold: 100
+    Class: rviz_default_plugins/Map
+    Color Scheme: map
+    Draw Behind: true
+    Enabled: true
+    Name: Layered map
+    Topic:
+      Depth: 1
+      Durability Policy: Transient Local
+      Filter size: 10
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /map
+    Update Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /map_updates
+    Use Timestamp: false
+    Value: true
+  - Alpha: 0.3
+    Cell Size: 1
+    Class: rviz_default_plugins/Grid
+    Color: 118; 141; 151
+    Enabled: true
+    Line Style:
+      Line Width: 0.03
+      Value: Lines
+    Name: Grid
+    Normal Cell Count: 0
+    Offset:
+      X: 0
+      Y: 0
+      Z: 0
+    Plane: XY
+    Plane Cell Count: 60
+    Reference Frame: <Fixed Frame>
+    Value: true
+  - Class: rviz_default_plugins/MarkerArray
+    Name: Warehouse
+    Enabled: true
+    Topic:
+      Value: /aisle/warehouse
+      Depth: 5
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+    Value: true
+  - Class: rviz_default_plugins/MarkerArray
+    Name: Live assets
+    Enabled: true
+    Topic:
+      Value: /aisle/actors
+      Depth: 5
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+    Value: true
+  - Class: rviz_default_plugins/MarkerArray
+    Name: Lidar observations
+    Enabled: true
+    Topic:
+      Value: /aisle/observation
+      Depth: 5
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+    Value: true
+  - Class: rviz_default_plugins/MarkerArray
+    Name: Robot 1 RMF plan
+    Enabled: true
+    Topic:
+      Value: /aisle/plan
+      Depth: 5
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+    Value: true
+  - Class: rviz_default_plugins/Image
+    Name: Robot camera
+    Enabled: true
+    Topic:
+      Value: /robot1/inner/camera/image
+      Depth: 5
+      Reliability Policy: Best Effort
+      Durability Policy: Volatile
+    Value: true
+  - Class: rviz_default_plugins/Image
+    Name: Live decisions
+    Enabled: true
+    Topic:
+      Value: /aisle/decisions
+      Depth: 5
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+    Value: true
+  Enabled: true
+  Global Options:
+    Background Color: 49; 61; 71
+    Fixed Frame: map
+    Frame Rate: 30
+  Name: root
+  Tools:
+  - Class: rviz_default_plugins/Interact
+    Hide Inactive Objects: true
+  - Class: rviz_default_plugins/MoveCamera
+  - Class: rviz_default_plugins/Select
+  - Class: rviz_default_plugins/FocusCamera
+  - Class: rviz_default_plugins/Measure
+    Line color: 128; 128; 0
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 18.2
+      Focal Point:
+        X: 0.0
+        Y: 0.5
+        Z: 0.0
+      Focal Shape Fixed Size: true
+      Focal Shape Size: 0.05
+      Invert Z Axis: false
+      Name: Current View
+      Near Clip Distance: 0.01
+      Pitch: 1.36
+      Yaw: 4.68
+      Target Frame: <Fixed Frame>
+      Value: Orbit (rviz_default_plugins)
+    Saved: null
+Window Geometry:
+  Height: 1030
+  Width: 1856
+  Hide Left Dock: false
+  Hide Right Dock: false
+  X: 0
+  Y: 0
+  QMainWindow State: 000000ff00000000fd000000010000000000000226000003c1fc0200000002fb0000001c004c0069007600650020006400650063006900730069006f006e00730100000042000001de0000001800fffffffb000000180052006f0062006f0074002000630061006d0065007200610100000226000001dd0000001800ffffff00000554000003c100000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000

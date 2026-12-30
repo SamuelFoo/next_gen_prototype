@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import os
+from pathlib import Path
 import tempfile
 import xml.etree.ElementTree as ET
 
@@ -71,14 +72,33 @@ def _robots_argument(scenario):
     )
 
 
-def generate_replan_launch_description(scenario_name, policy='immediate'):
+def generate_replan_launch_description(
+    scenario_name, policy='immediate', obstacle='pedestrian',
+):
     """Build the replanning launch description."""
     scenario_config = get_scenario(scenario_name)
     demo_share = get_package_share_directory('rmf_layered_map_server_demo')
     nav2_share = get_package_share_directory('sp_demo_nav2_bringup')
     traffic_share = get_package_share_directory('rmf_nav2_traffic')
 
-    if scenario_name == 'simple':
+    default_params = os.path.join(nav2_share, 'params', 'nav2_multirobot_params_all.yaml')
+    junction = scenario_name == 'junction'
+    policy_actions = []
+    model_args = []
+    if junction or policy == 'vision':
+        directory = tempfile.TemporaryDirectory()
+        work = Path(directory.name)
+        policy_actions.append(RegisterEventHandler(OnShutdown(on_shutdown=[
+            OpaqueFunction(function=lambda context: directory.cleanup())
+        ])))
+
+    if junction:
+        from ._junction import _prepare_junction
+        _prepare_junction(demo_share, work, obstacle, default_params)
+        default_params = str(work / 'params.yaml')
+        default_map = str(work / 'single_room.yaml')
+        default_world = str(work / 'junction.sdf')
+    elif scenario_name == 'simple':
         default_map = os.path.join(demo_share, 'maps', 'single_room.yaml')
         default_world = os.path.join(demo_share, 'worlds', 'single_room.sdf')
     else:
@@ -136,10 +156,8 @@ def generate_replan_launch_description(scenario_name, policy='immediate'):
         ),
         DeclareLaunchArgument(
             'params_file',
-            default_value=os.path.join(
-                nav2_share, 'params', 'nav2_multirobot_params_all.yaml'
-            ),
-            description='Nav2 parameters shared by both robots.',
+            default_value=default_params,
+            description='Nav2 parameters for the demo robots.',
         ),
         DeclareLaunchArgument(
             'use_nav2_rviz',
@@ -173,26 +191,20 @@ def generate_replan_launch_description(scenario_name, policy='immediate'):
         ),
     ]
 
-    policy_actions = []
-    model_args = []
-    if policy == 'vision':
+    if junction or policy == 'vision':
         sim = get_package_share_directory('nav2_minimal_tb3_sim')
         model = _camera_model(os.path.join(sim, 'urdf', 'gz_waffle.sdf.xacro'))
-        directory = tempfile.TemporaryDirectory()
-        path = os.path.join(directory.name, 'motion.sdf.xacro')
+        path = work / 'motion.sdf.xacro'
         model.write(path)
-        model_args.append('robot_sdf:=' + path)
-        policy_actions = [
-            RegisterEventHandler(OnShutdown(on_shutdown=[
-                OpaqueFunction(function=lambda context: directory.cleanup())
-            ])),
-            Node(
-                package='ros_gz_bridge', executable='parameter_bridge',
-                arguments=[
-                    '/robot1/inner/camera/image@sensor_msgs/msg/Image[gz.msgs.Image',
-                    '/robot1/inner/camera/info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo',
-                ],
-            ),
+        model_args.append('robot_sdf:=' + str(path))
+        bridges = [
+            '/robot1/inner/camera/image@sensor_msgs/msg/Image[gz.msgs.Image',
+            '/robot1/inner/camera/info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo',
+        ]
+        if junction:
+            bridges.append('/aisle/scene@geometry_msgs/msg/PoseArray[gz.msgs.Pose_V')
+        policy_actions.extend([
+            Node(package='ros_gz_bridge', executable='parameter_bridge', arguments=bridges),
             Node(
                 package='tf2_ros', executable='static_transform_publisher',
                 namespace='robot1/inner',
@@ -201,7 +213,27 @@ def generate_replan_launch_description(scenario_name, policy='immediate'):
                            '--child-frame-id', 'motion_optical'],
                 remappings=[('/tf_static', 'tf_static')],
             ),
-        ]
+        ])
+
+    if junction:
+        model_args.extend(['start_gazebo:=False', 'has_clock:=True'])
+        policy_actions.extend([
+            ExecuteProcess(
+                cmd=['gz', 'sim', '-s', '-r', '--headless-rendering', world_file],
+                on_exit=EmitEvent(event=Shutdown(reason='Gazebo stopped')),
+                additional_env={'GZ_SIM_RESOURCE_PATH': os.pathsep.join([
+                    os.path.dirname(sim), os.path.join(sim, 'models'),
+                    os.environ.get('GZ_SIM_RESOURCE_PATH', ''),
+                ])},
+                output='screen',
+            ),
+            Node(
+                condition=IfCondition(use_global_rviz),
+                package='rmf_layered_map_server_demo', executable='junction_display',
+                parameters=[{'policy': policy, 'obstacle': obstacle}],
+                output='screen',
+            ),
+        ])
 
     nav2_simulation = ExecuteProcess(
         cmd=[
@@ -225,7 +257,7 @@ def generate_replan_launch_description(scenario_name, policy='immediate'):
         package='rmf_layered_map_server',
         executable='rmf_layered_map_server',
         output='screen',
-        remappings=[('/map/static', '/robot0/inner/map')],
+        remappings=[('/map/static', f'/{scenario_config.robots[0].name}/inner/map')],
     )
     region_visualizer = Node(
         condition=IfCondition(use_global_rviz),
@@ -255,7 +287,7 @@ def generate_replan_launch_description(scenario_name, policy='immediate'):
                 'map_name': scenario_config.map_name,
                 'scan_topic': f'/{robot.name}/inner/scan',
                 'beam_stride': 1,
-                'publish_period_sec': 0.5,
+                'publish_period_sec': 0.18 if junction else 0.5,
                 'ttl_sec': ParameterValue(ttl_sec, value_type=float),
                 'self_filter_radius': ParameterValue(
                     self_filter_radius, value_type=float
@@ -280,7 +312,7 @@ def generate_replan_launch_description(scenario_name, policy='immediate'):
         output='both',
     )
     remappings = []
-    if policy != 'immediate':
+    if junction or policy != 'immediate':
         remappings.append(('/robot1/plan/error', '/robot1/motion/blocked'))
         policy_actions.append(Node(
             package='rmf_layered_map_server_demo', executable='motion_wait',
@@ -295,11 +327,15 @@ def generate_replan_launch_description(scenario_name, policy='immediate'):
         remappings=remappings,
         output='both',
     )
+    agents = os.path.join(traffic_share, 'config', 'config.yaml')
+    if junction:
+        agents = str(work / 'agents.yaml')
+        Path(agents).write_text('agents:\n  robot1:\n')
     nav2_traffic = Node(
         package='rmf_nav2_traffic',
         executable='nav2_traffic',
         name='nav2_traffic',
-        arguments=['-c', os.path.join(traffic_share, 'config', 'config.yaml')],
+        arguments=['-c', agents],
         output='both',
         parameters=[{'use_sim_time': True}],
     )
@@ -331,6 +367,7 @@ def generate_replan_launch_description(scenario_name, policy='immediate'):
         ],
     )
 
+    config = 'junction.rviz' if junction else 'nav2_observations.rviz'
     global_rviz = Node(
         condition=IfCondition(use_global_rviz),
         package='rviz2',
@@ -338,7 +375,7 @@ def generate_replan_launch_description(scenario_name, policy='immediate'):
         name='replan_obstacle_rviz',
         arguments=[
             '-d',
-            os.path.join(demo_share, 'rviz', 'nav2_observations.rviz'),
+            os.path.join(demo_share, 'rviz', config),
         ],
         parameters=[{'use_sim_time': False}],
         output='screen',
@@ -358,8 +395,7 @@ def generate_replan_launch_description(scenario_name, policy='immediate'):
         *policy_actions,
         nav2_simulation,
         layered_map_server,
-        region_visualizer,
-        source_contribution_visualizer,
+        *([] if junction else [region_visualizer, source_contribution_visualizer]),
         *observation_nodes,
         destination_server,
         path_server,

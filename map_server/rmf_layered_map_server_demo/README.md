@@ -31,11 +31,18 @@ By default, the demo opens three robot-local RViz windows and one combined-map v
 * `beam_stride:=1` and `publish_period_sec:=0.5` control scan sampling.
 * `max_observation_range:=2.5` and `ttl_sec:=10.0` control range and retention.
 
-## Two-Robot Obstacle Replanning Demo
+## Obstacle Replanning Demo
 
 This demo connects the layered map server to the path server, plan executor, and Nav2 traffic bridge. It exercises the `CODE_PATH_BLOCKED` replanning flow from [PR #39](https://github.com/open-rmf/next_gen_prototype/pull/39).
 
-You can [compare immediate replanning, a fixed wait and a local vision model](docs/motion_wait.md) for robot1.
+Use the single-robot [junction demo](docs/motion_wait.md) to compare immediate replanning, a fixed wait and a local vision model at a crossing.
+
+```bash
+ros2 launch rmf_layered_map_server_demo replan_obstacle.launch.py \
+  scenario:=junction policy:=fixed obstacle:=pedestrian
+```
+
+### Two-robot scenarios
 
 The default scenario is a simple room with no aisles:
 
@@ -56,7 +63,7 @@ ros2 launch rmf_layered_map_server_demo replan_obstacle.launch.py \
 
 This scenario keeps the original robot poses and 15 m shelf-connected bar.
 
-Run only one scenario per ROS/Gazebo domain because both use the same robot and map topic names. For concurrent runs, set different `ROS_DOMAIN_ID` and `GZ_PARTITION` values.
+Run only one scenario per ROS/Gazebo domain because the scenarios share robot and map topic names. For concurrent runs, set different `ROS_DOMAIN_ID` and `GZ_PARTITION` values.
 
 The expected sequence in the global RViz window is:
 
