@@ -38,7 +38,6 @@ from ._junction_markers import _actors, _fixtures, _observation, _route
 from ._vision import _camera_image
 from ._visitor import _visitor_meshes
 from .motion_wait import _INFERENCE_TIMEOUT, _WAIT
-from .replan_scenarios import JUNCTION_SCENARIO
 
 
 @lru_cache
@@ -50,21 +49,15 @@ def _font(size, bold):
 
 
 _POLICIES = {
-    'immediate': (
-        'Immediate replanning',
-        'When the route is blocked, ask RMF for',
-        'a new plan immediately.',
-    ),
-    'fixed': (
-        'Fixed wait',
-        'Give every blockage up to 2 seconds to',
-        'clear before asking RMF for a new plan.',
-    ),
-    'vision': (
-        'Qwen3-VL 4B',
-        'Wait for passing or temporary.',
-        'Replan for stationary or uncertain.',
-    ),
+    'immediate': ('Immediate replanning', 'Request a new plan as soon as the route is blocked.'),
+    'fixed': ('Fixed wait', f'Wait up to {_WAIT:g} seconds for the route to clear.'),
+    'vision': ('Qwen3-VL 4B', 'Wait for passing or temporary. Otherwise replan.'),
+}
+_MISSIONS = {
+    'ready': 'Ready at pickup',
+    'accepted': 'Heading to Dispatch',
+    'succeeded': 'Delivery complete',
+    'failed': 'Navigation failed',
 }
 
 
@@ -80,7 +73,6 @@ class _Display(Node):
         self.mission = 'ready'
         self.camera = self.event = None
         self.frame = {}
-        self.progress = 0.0
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         sensor = qos_profile_sensor_data
@@ -106,9 +98,6 @@ class _Display(Node):
         self.create_timer(0.1, lambda: self.panel.publish(self._panel(monotonic())))
 
     def _scene(self, msg):
-        robot = JUNCTION_SCENARIO.robots[0]
-        start = robot.pose[0]
-        self.progress = (msg.poses[0].position.x - start) / (robot.goal[0] - start)
         self.actors.publish(_actors(msg.poses, self.meshes))
 
     def _scan(self, msg):
@@ -149,93 +138,62 @@ class _Display(Node):
         self.event['action'] = msg.data.split()[0]
         self.event['duration'] = now - self.event['started']
 
-    def _panel(self, now):
-        panel = Pillow.new('RGB', (544, 450), '#f7f9fa')
-        draw = ImageDraw.Draw(panel)
-        ink, muted = '#17354a', '#456071'
-        teal, amber, rust = '#00694c', '#875200', '#a2380c'
-
-        def text(x, y, label, size, color=ink, anchor='lt', bold=False):
-            draw.text((x, y), label, font=_font(size, bold), fill=color, anchor=anchor)
-
-        title, first, second = _POLICIES[self.policy]
-        draw.rectangle((0, 0, 543, 67), '#20394b')
-        text(21, 20, title, 26, '#ffffff', bold=True)
-        if self.plan >= 0:
-            text(522, 24, f'RMF plan {self.plan}', 21, '#adf7bf', 'rt')
-        text(21, 86, first, 22)
-        text(21, 115, second, 22)
-
-        # Horizontal position in this aisle, independent of the changing RMF path.
-        text(21, 163, 'Pickup', 18, muted)
-        text(522, 163, 'Dispatch', 18, muted, 'rt')
-        x = round(31 + 481 * min(1, max(0, self.progress)))
-        draw.line((31, 199, 512, 199), '#c9d6dc', 5)
-        draw.line((31, 199, x, 199), '#2172aa', 5)
-        draw.ellipse((x - 8, 191, x + 8, 207), '#157ccb')
-
+    def _outcome(self, now):
         event = self.event
-        if self.mission != 'accepted' or not event:
-            status = {
-                'ready': 'Ready at pickup',
-                'accepted': 'Heading to Dispatch',
-                'succeeded': 'Delivery complete',
-                'failed': 'Navigation failed',
-            }[self.mission]
-            text(21, 259, status, 32, teal if self.mission == 'succeeded' else ink, bold=True)
-            if self.mission == 'succeeded':
-                text(21, 312, 'The robot reached Dispatch.', 22, muted)
-            elif self.mission != 'failed':
-                text(21, 312, 'Watch the green route at the crossing.', 22, muted)
-        else:
-            frame = event['frame']
+        action = event['action']
+        elapsed = event['duration']
+        if action == 'wait':
+            wait = min(now - event['started'], _WAIT)
+            return 'Waiting to replan', f'{wait:.1f} of {_WAIT:g} seconds'
+        if action == 'clear':
+            return f'Kept plan {event["plan"]}', f'Path cleared in {elapsed:.1f} s'
+        if action == 'replan':
+            title = 'Requested replan'
+            if self.plan > event['plan']:
+                title = f'Switched to plan {self.plan}'
+            return title, f'Waited {elapsed:.1f} s' if elapsed >= 0.05 else 'Requested immediately'
+        return 'Plan changed', 'Request cancelled'
+
+    def _panel(self, now):
+        panel = Pillow.new('RGB', (544, 370), '#f7f9fa')
+        draw = ImageDraw.Draw(panel)
+
+        def text(x, y, label, size=20, color='#17354a', bold=False):
+            draw.text((x, y), label, font=_font(size, bold), fill=color, anchor='lt')
+
+        title, description = _POLICIES[self.policy]
+        draw.rectangle((0, 0, 543, 67), '#20394b')
+        text(20, 20, title, 26, 'white', bold=True)
+        if self.plan >= 0:
+            text(395, 24, f'RMF plan {self.plan}', 21, '#adf7bf')
+        text(20, 90, description, 19)
+
+        if self.mission == 'accepted' and self.event:
+            frame = self.event['frame']
             if frame.get('image'):
-                panel.paste(frame['image'], (21, 239))
+                panel.paste(frame['image'], (20, 148))
             if self.policy == 'vision':
                 if 'label' in frame:
-                    text(207, 239, f'Model reply in {frame["ms"]} ms', 19, muted)
-                    text(207, 267, frame['label'], 24, bold=True)
-                elif event['action'] == 'wait':
-                    text(207, 258, 'Waiting for model', 21, muted)
+                    text(208, 148, f'Qwen replied in {frame["ms"]} ms')
+                    text(208, 177, frame['label'], 24, bold=True)
                 else:
-                    text(207, 258, 'No current reply', 21, muted)
+                    waiting = self.event['action'] == 'wait'
+                    text(208, 163, 'Waiting for model' if waiting else 'No current reply')
             else:
-                text(207, 254, 'Camera at report', 20, muted)
+                text(208, 163, 'Camera at report')
+            action, detail = self._outcome(now)
+            text(208, 215, action, 24, '#00694c', bold=True)
+            text(208, 251, detail)
+        else:
+            text(20, 190, _MISSIONS[self.mission], 32, bold=True)
 
-            action = event['action']
-            duration = event['duration']
-            if action == 'wait':
-                elapsed = min(now - event['started'], _WAIT)
-                title, color = 'Waiting to replan', amber
-                detail = f'{elapsed:.1f} of {_WAIT:.1f} seconds'
-            elif action == 'clear':
-                title, color = f'Kept plan {event["plan"]}', teal
-                detail = f'Path cleared in {duration:.1f} s'
-            elif action == 'replan':
-                title, color = 'Requested replan', rust
-                if self.plan > event['plan']:
-                    title = f'Switched to plan {self.plan}'
-                detail = (
-                    f'Requested after {duration:.1f} s' if duration else 'Requested immediately'
-                )
-            else:
-                title, color, detail = 'Plan changed', muted, 'Request cancelled'
-            text(207, 305, title, 24, color, bold=True)
-            text(207, 343, detail, 21, muted)
-
-        draw.line((21, 392, 522, 392), '#c7d3d9', 1)
-        draw.line((21, 421, 54, 421), '#06bc35', 6)
-        text(65, 412, 'RMF path', 18)
-        draw.ellipse((205, 413, 221, 429), '#157ccb')
-        text(232, 412, 'Robot', 18)
-        draw.ellipse((353, 413, 369, 429), '#ee5714')
-        text(380, 412, 'Lidar returns', 18)
+        draw.line((20, 306, 524, 306), '#c7d3d9')
+        text(20, 330, 'RMF path', 19, '#008640', bold=True)
+        text(207, 330, 'Robot', 19, '#157ccb', bold=True)
+        text(371, 330, 'Lidar returns', 19, '#bf480f', bold=True)
         return Image(
-            height=panel.height,
-            width=panel.width,
-            encoding='rgb8',
-            step=3 * panel.width,
-            data=panel.tobytes(),
+            height=panel.height, width=panel.width, encoding='rgb8',
+            step=3 * panel.width, data=panel.tobytes(),
         )
 
 

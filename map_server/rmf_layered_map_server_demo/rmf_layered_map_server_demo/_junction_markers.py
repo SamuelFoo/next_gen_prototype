@@ -14,33 +14,19 @@
 
 """Display the measured scan, robot, actor in the map frame."""
 
-from math import cos, sin
-
 from geometry_msgs.msg import Point
-from std_msgs.msg import ColorRGBA
 from visualization_msgs.msg import Marker, MarkerArray
 
 from ._geometry import _yaw_from_quaternion
 from ._junction import CART, PALLET, _details, _freight, _rgb, _solids, _trolley
-from .replan_obstacle_demo import GOAL_MARKER_Z, star_marker
+from .replan_obstacle_demo import GOAL_MARKER_Z, _base_marker, star_marker, triangle_marker
 from .replan_scenarios import JUNCTION_SCENARIO
 
 
-def _marker(ns, index, kind, pos, size, color, alpha=1.0, yaw=0):
-    m = Marker(ns=ns, id=index, type=kind)
-    m.header.frame_id = 'map'
+def _marker(ns, index, kind, pos, size, color, alpha=1.0):
+    m = _base_marker(index, ns, kind, (*_rgb(color), alpha))
     m.pose.position.x, m.pose.position.y, m.pose.position.z = map(float, pos)
-    m.pose.orientation.z, m.pose.orientation.w = sin(yaw / 2), cos(yaw / 2)
     m.scale.x, m.scale.y, m.scale.z = map(float, size)
-    m.color.r, m.color.g, m.color.b = _rgb(color)
-    m.color.a = alpha
-    return m
-
-
-def _mesh(ns, index, resource, pos, scale, angle):
-    m = _marker(ns, index, Marker.MESH_RESOURCE, pos, (scale,) * 3, '000000', 0.0, angle)
-    m.mesh_resource = resource
-    m.mesh_use_embedded_materials = True
     return m
 
 
@@ -50,33 +36,6 @@ def _boxes(ns, items, offset=(0, 0, 0)):
         yield _marker(ns, i, Marker.CUBE, origin, size, color)
 
 
-def _panels(name, items):
-    # RViz's single directional light leaves the west face black. Assign vertex
-    # colors to the six faces of the metal panels, with the top most exposed.
-    m = _marker(name, 0, Marker.TRIANGLE_LIST, (0, 0, 0), (1, 1, 1), 'ffffff')
-    for (x, y, z), (dx, dy, dz), color in items:
-        vertices = [
-            Point(x=x + u * dx / 2, y=y + v * dy / 2, z=z + w * dz / 2)
-            for w in (-1, 1)
-            for v in (-1, 1)
-            for u in (-1, 1)
-        ]
-        for (a, b, c, d), light in (
-            ((0, 1, 5, 4), 0.79),
-            ((2, 6, 7, 3), 0.70),
-            ((0, 4, 6, 2), 0.93),
-            ((1, 3, 7, 5), 0.81),
-            ((4, 5, 7, 6), 1),
-            ((0, 2, 3, 1), 0.62),
-        ):
-            r, g, blue = _rgb(color)
-            tint = ColorRGBA(r=r * light, g=g * light, b=blue * light, a=1.0)
-            for j in (a, b, c, a, c, d):
-                m.points.append(vertices[j])
-                m.colors.append(tint)
-    return m
-
-
 def _text(name, text, pos, size, color):
     m = _marker(name, 0, Marker.TEXT_VIEW_FACING, pos, (0, 0, size), color)
     m.text = text
@@ -84,10 +43,7 @@ def _text(name, text, pos, size, color):
 
 
 def _fixtures(obstacle):
-    markers = [
-        _panels('racks', _solids()),
-        *_boxes('details', _details()),
-    ]
+    markers = list(_boxes('warehouse', [*_solids(), *_details()]))
     if obstacle == 'pallet':
         markers.extend(_boxes('pallet', _freight(), PALLET))
     elif obstacle == 'parked_trolley':
@@ -103,52 +59,21 @@ def _fixtures(obstacle):
 
 def _actors(poses, meshes):
     robot = poses[0]
-    x, y, z = robot.position.x, robot.position.y, robot.position.z
+    x, y = robot.position.x, robot.position.y
     yaw = _yaw_from_quaternion(robot.orientation)
-    markers = []
+    markers = [triangle_marker(0, 'robot1', x, y, yaw, (0.03, 0.4, 0.8, 1.0))]
     if len(poses) > 1:
         visitor = poses[1]
-        pos = visitor.position
-        phase = ((0.97 if len(poses) == 3 else 0.5) - pos.y) / 1.32
+        phase = ((0.97 if len(poses) == 3 else 0.5) - visitor.position.y) / 1.32
         name = f'walk{int(phase * 24) % 27}' if 0 < phase < 1.7 else 'idle0'
-        person = _mesh('visitor', 0, (meshes / f'{name}.dae').as_uri(), (0, 0, 0), 1., 0)
+        person = _base_marker(0, 'visitor', Marker.MESH_RESOURCE, (0., 0., 0., 0.))
+        person.mesh_resource = (meshes / f'{name}.dae').as_uri()
+        person.mesh_use_embedded_materials = True
         person.pose = visitor
         markers.append(person)
     if len(poses) == 3:
-        cart = _panels('trolley', _trolley())
-        cart.pose = poses[2]
-        markers.append(cart)
-
-    def at(forward, lateral, up):
-        return (
-            x + forward * cos(yaw) - lateral * sin(yaw),
-            y + forward * sin(yaw) + lateral * cos(yaw),
-            z + up,
-        )
-
-    for i, (part, u, v, h) in enumerate(
-        [
-            ('waffle_base', -0.064, 0, 0.0),
-            ('lds', -0.064, 0, 0.121),
-            ('tire', 0, 0.144, 0.023),
-            ('tire', 0, -0.144, 0.023),
-        ]
-    ):
-        uri = f'package://nav2_minimal_tb3_sim/models/turtlebot3_model/meshes/{part}.dae'
-        markers.append(_mesh('robot1', i, uri, at(u, v, h), 0.001, yaw))
-    markers.append(_marker(
-        'camera', 0, Marker.CUBE, at(0.097, 0, 0.36), (0.031, 0.036, 0.56), '405463', yaw=yaw,
-    ))
-    markers.append(_marker(
-        'camera', 1, Marker.CUBE, at(0.113, 0, 0.65), (0.066, 0.15, 0.065), '276caa', yaw=yaw,
-    ))
-    markers.append(_marker(
-        'base', 0, Marker.CYLINDER, (x, y, 0.046), (0.70, 0.70, 0.02), '0878cb', 0.80,
-    ))
-    markers.append(_text('name', 'robot1', (x, y, 1.06), 0.35, '09559c'))
-    tip = _marker('heading', 0, Marker.TRIANGLE_LIST, (x, y, 0.064), (1, 1, 1), '0066b9', yaw=yaw)
-    tip.points = [Point(x=a, y=b) for a, b in [(0.3, -0.18), (0.64, 0.0), (0.3, 0.18)]]
-    markers.append(tip)
+        cart = poses[2].position
+        markers.extend(_boxes('trolley', _trolley(), (cart.x, cart.y, cart.z)))
     return MarkerArray(markers=markers)
 
 
