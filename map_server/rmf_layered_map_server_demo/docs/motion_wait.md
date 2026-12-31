@@ -53,12 +53,12 @@ ros2 topic echo /robot1/motion/activity
 
 ## How the robot decides
 
-The vision policy sends one camera image as soon as the map shows an obstacle on the remaining route. The prompt asks what the obstacle is likely to do next and whether someone is using or moving it. You can inspect the JPEG on `/robot1/motion/input/compressed`. The `/robot1/motion/activity` topic reports the label, inference time in seconds, and whether the reply still applies.
+The vision policy sends one camera image when the plan executor confirms a blockage on the remaining route. The prompt asks what the obstacle is likely to do next and whether someone is using or moving it. You can inspect the JPEG on `/robot1/motion/input/compressed`. The `/robot1/motion/activity` topic reports the label, inference time in seconds, and whether the reply still applies.
 
-* For `passing` or `temporary`, the robot waits up to two seconds for the route to clear. The timer starts when the executor reports the blockage and includes any remaining inference time.
+* For `passing` or `temporary`, the robot waits up to two seconds for the route to clear. The timer starts when the executor reports the blockage and includes inference time.
 * For `stationary` or `uncertain`, the robot requests a new plan if the route is still blocked. A missing frame, failed request, or inference timeout (1.8 seconds) has the same effect.
 
-The junction demo remaps only the plan executor's reports to `/robot1/motion/blocked`. The relay forwards them to `/robot1/plan/error` when a new plan is needed. Nav2 aborts go directly to the path server even though they use the same error code. A clear route cancels the wait, and a new plan invalidates pending replies.
+The junction demo remaps only the plan executor's reports to `/robot1/motion/blocked`. The relay forwards them to `/robot1/plan/error` when a new plan is needed. Nav2 aborts go directly to the path server even though they use the same error code. When the route clears, the executor publishes the affected `PlanId` on `/robot1/plan/cleared`. This cancels the wait for that plan. A new plan invalidates pending replies.
 
 The demo assumes one visible obstruction ahead of the robot. The model can mistake an unrelated pedestrian for the obstruction. Its reply only affects when the robot requests a new plan. The map and Nav2's local collision checks stay active throughout the wait.
 

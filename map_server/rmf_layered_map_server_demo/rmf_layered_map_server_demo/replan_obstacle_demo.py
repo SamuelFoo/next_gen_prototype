@@ -30,8 +30,8 @@ from rmf_prototype_msgs.msg import Plan
 from std_msgs.msg import String
 from visualization_msgs.msg import Marker, MarkerArray
 
-from ._geometry import _yaw_from_quaternion
 from .replan_scenarios import get_scenario, ROBOT_COLORS
+from .source_contribution_visualizer import _yaw_from_quaternion
 
 
 ROBOT_MARKER_Z = 0.40

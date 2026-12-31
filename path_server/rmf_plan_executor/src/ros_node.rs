@@ -15,7 +15,7 @@
 use crate::{PlanExecutor, PlanExecutorConfig};
 use rclrs::{IntoPrimitiveOptions, Node, ToLogParams};
 use ros_env::nav_msgs::msg::OccupancyGrid;
-use ros_env::rmf_prototype_msgs::msg::{Plan, PlanError, PlanRelease, Progress, SafeZone};
+use ros_env::rmf_prototype_msgs::msg::{Plan, PlanError, PlanId, PlanRelease, Progress, SafeZone};
 use std::collections::HashMap;
 
 pub struct PlanExecutorRosNode {
@@ -24,6 +24,7 @@ pub struct PlanExecutorRosNode {
     pub plan_release_publishers: HashMap<String, rclrs::Publisher<PlanRelease>>,
     pub safezone_publishers: HashMap<String, rclrs::Publisher<SafeZone>>,
     pub plan_error_publishers: HashMap<String, rclrs::Publisher<PlanError>>,
+    clearance_publishers: HashMap<String, rclrs::Publisher<PlanId>>,
     last_published_plan_release: HashMap<String, PlanRelease>,
 }
 
@@ -43,12 +44,25 @@ impl PlanExecutorRosNode {
             plan_release_publishers: HashMap::new(),
             safezone_publishers: HashMap::new(),
             plan_error_publishers: HashMap::new(),
+            clearance_publishers: HashMap::new(),
             last_published_plan_release: HashMap::new(),
         }
     }
 
     pub fn handle_robot_added(&mut self, robot_id: &str, radius: f32) {
         if self.executor.handle_robot_added(robot_id, radius) {
+            // A clearance is an event. Replaying it could cancel a later wait on the same plan.
+            let topic = format!("{robot_id}/plan/cleared");
+            match self.node.create_publisher(topic.as_str().reliable()) {
+                Ok(publisher) => {
+                    self.clearance_publishers
+                        .insert(robot_id.to_string(), publisher);
+                }
+                Err(err) => rclrs::log_error!(
+                    self.node.logger(),
+                    "Failed to create clearance publisher for {robot_id}: {err:?}"
+                ),
+            }
             rclrs::log!(
                 self.node.logger(),
                 "PlanExecutor adding participant: {} with radius {}",
@@ -68,6 +82,7 @@ impl PlanExecutorRosNode {
             self.plan_release_publishers.remove(robot_id);
             self.safezone_publishers.remove(robot_id);
             self.plan_error_publishers.remove(robot_id);
+            self.clearance_publishers.remove(robot_id);
             self.last_published_plan_release.remove(robot_id);
         }
     }
@@ -118,6 +133,9 @@ impl PlanExecutorRosNode {
         );
 
         let errors = self.executor.handle_map(msg);
+        for (id, state) in &mut self.executor.active_robots {
+            Self::publish_clearance(&self.node, self.clearance_publishers.get(id), state);
+        }
         for (robot_id, error) in errors {
             self.publish_plan_error(&robot_id, error);
         }
@@ -135,6 +153,9 @@ impl PlanExecutorRosNode {
             }
         };
 
+        if let Some(state) = self.executor.active_robots.get_mut(robot_id) {
+            Self::publish_clearance(&self.node, self.clearance_publishers.get(robot_id), state);
+        }
         if let Some(error) = output.plan_error {
             self.publish_plan_error(robot_id, error);
         }
@@ -145,6 +166,20 @@ impl PlanExecutorRosNode {
 
         if let Some(safe_zone) = output.safe_zone {
             self.publish_safe_zone(robot_id, safe_zone);
+        }
+    }
+
+    fn publish_clearance(
+        node: &Node,
+        publisher: Option<&rclrs::Publisher<PlanId>>,
+        state: &mut crate::RobotState,
+    ) {
+        if let (Some(publisher), Some(plan)) =
+            (publisher, state.blockage_monitor.cleared_plan.take())
+        {
+            if let Err(err) = publisher.publish(plan) {
+                rclrs::log_warn!(node.logger(), "Failed to publish clearance: {err:?}");
+            }
         }
     }
 

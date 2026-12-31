@@ -17,10 +17,10 @@
 from geometry_msgs.msg import Point
 from visualization_msgs.msg import Marker, MarkerArray
 
-from ._geometry import _yaw_from_quaternion
 from ._junction import CART, PALLET, _details, _freight, _rgb, _solids, _trolley
 from .replan_obstacle_demo import GOAL_MARKER_Z, _base_marker, _point, star_marker, triangle_marker
 from .replan_scenarios import JUNCTION_SCENARIO
+from .source_contribution_visualizer import _yaw_from_quaternion
 
 
 def _marker(ns, index, kind, pos, size, color, alpha=1.0):

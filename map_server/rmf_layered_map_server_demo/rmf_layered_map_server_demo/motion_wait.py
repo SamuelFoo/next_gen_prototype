@@ -16,22 +16,18 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPException
-from io import BytesIO
 import json
 from time import monotonic
 
-from nav_msgs.msg import OccupancyGrid
-import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
-from rmf_prototype_msgs.msg import Plan, PlanError, Progress
+from rmf_prototype_msgs.msg import Plan, PlanError, PlanId
 from sensor_msgs.msg import CompressedImage, Image
 from std_msgs.msg import String
 
-from ._geometry import _occupied
-from ._vision import _camera_image, _classify
+from ._vision import _classify, _jpeg
 
 
 _WAIT = 2.0
@@ -44,10 +40,7 @@ class _MotionWait(Node):
     def __init__(self):
         super().__init__('motion_wait')
         self.policy = self.declare_parameter('policy', 'immediate').value
-        self.plan = self.reached = self.route = None
-        self.pending = self.center = self.image = self.job = None
-        self.last_map = self.next_query = 0.0
-        self.started = 0.0
+        self.plan_id = self.pending = self.image = self.job = None
         self.pool = None
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.output = self.create_publisher(PlanError, 'plan/error', latched)
@@ -57,8 +50,7 @@ class _MotionWait(Node):
             return
 
         self.create_subscription(Plan, 'plan', self._plan, latched)
-        self.create_subscription(Progress, 'plan/progress', self._progress, latched)
-        self.create_subscription(OccupancyGrid, '/map', self._map, latched)
+        self.create_subscription(PlanId, 'plan/cleared', self._cleared, 10)
         if self.policy == 'vision':
             self.port = self.declare_parameter('port', 11437).value
             self.pool = ThreadPoolExecutor(max_workers=1)
@@ -70,97 +62,45 @@ class _MotionWait(Node):
         self.create_timer(0.02, self._tick)
 
     def _plan(self, plan):
-        if self.plan is None or plan.plan_id != self.plan.plan_id:
-            if self.pending:
-                self._finish('superseded')
-            self.reached = self.center = None
-            self.next_query = 0.0
-        self.plan = plan
-        self.waypoints = np.array([wp.position for wp in plan.waypoints])
+        self.plan_id = plan.plan_id
+        if self.pending and self.pending.plan_id != self.plan_id:
+            self._finish('superseded')
 
-    def _progress(self, progress):
-        if self.plan and progress.plan_id == self.plan.plan_id:
-            self.reached = max(self.reached or 0, progress.reached_waypoint)
+    def _cleared(self, plan_id):
+        if self.pending and self.pending.plan_id == plan_id:
+            self._finish('clear' if monotonic() < self.deadline else 'replan')
 
     def _camera(self, image):
         self.image = image
         self.received = monotonic()
 
-    def _map(self, grid):
-        if (self.reached is None or grid.header.frame_id != 'map'
-                or grid.info.resolution <= 0 or not grid.data
-                or len(grid.data) != grid.info.width * grid.info.height):
-            return
-        now = monotonic()
-        self.last_map = now
-        # Progress can advance during a wait. Check the route that triggered it.
-        if not self.pending:
-            self.route = self.waypoints[self.reached:]
-        hits = _occupied(grid, self.route, 0.49) if len(self.route) > 1 else ()
-        if not len(hits):
-            self.center = None
-            if self.pending:
-                self._finish('clear' if now < self.deadline else 'replan')
-            return
-
-        center = hits.mean(axis=0)
-        if self.center is not None and np.linalg.norm(center - self.center) < 0.8:
-            return
-        # A response for an earlier obstruction cannot justify a new wait.
-        if self.pending:
-            self._finish('replan')
-            return
-        self.center = center
-        self.label = None
-        if self.policy == 'vision':
-            self._query(now)
-
-    def _query(self, now):
-        # Start during the executor's debounce period. Never queue stale frames.
-        if (self.job or now < self.next_query or self.image is None
-                or now - self.received > 0.2):
-            self.center = None
-            return
-        image = _camera_image(self.image)
-        if image is None:
-            self.center = None
-            return
-        buffer = BytesIO()
-        image.save(buffer, 'JPEG', quality=95)
-        jpeg = buffer.getvalue()
-        self.frames.publish(CompressedImage(header=self.image.header, format='jpeg', data=jpeg))
-        self.subject = self.center
-        self.started = now
-        self.job = self.pool.submit(_classify, jpeg, self.port, _INFERENCE_TIMEOUT)
-
     def _blocked(self, error):
-        if self.pending:
-            if self.pending == error:
-                return
-            self._finish('replan')
-        now = monotonic()
-        if (self.policy == 'immediate' or error.error.code != PlanError.CODE_PATH_BLOCKED
-                or not self.plan or self.plan.plan_id != error.plan_id
-                or self.center is None or now - self.last_map > 0.6):
-            self.output.publish(error)
-            self.status.publish(String(data='replan'))
+        if self.pending == error:
             return
+        if self.pending:
+            self._finish('replan')
         self.pending = error
+        now = monotonic()
         self.deadline = now + _WAIT
-        if self.policy == 'fixed':
+        if (self.policy == 'immediate' or error.error.code != PlanError.CODE_PATH_BLOCKED
+                or error.plan_id != self.plan_id):
+            self._finish('replan')
+        elif self.policy == 'fixed':
             self.status.publish(String(data='wait (fixed)'))
-        elif now - self.started >= _INFERENCE_TIMEOUT:
+        elif self.job or self.image is None or now - self.received > 0.2:
             self._finish('replan')
-        elif self.job:
-            self.status.publish(String(data='wait (inference)'))
         else:
-            self._decide()
+            self.started = now
+            self._query()
 
-    def _decide(self):
-        if self.label in ('passing', 'temporary'):
-            self.status.publish(String(data=f'wait ({self.label})'))
-        else:
+    def _query(self):
+        jpeg = _jpeg(self.image)
+        if jpeg is None:
             self._finish('replan')
+            return
+        self.frames.publish(CompressedImage(header=self.image.header, format='jpeg', data=jpeg))
+        self.status.publish(String(data='wait (inference)'))
+        self.job = self.pool.submit(_classify, jpeg, self.port, _INFERENCE_TIMEOUT)
 
     def _tick(self):
         now = monotonic()
@@ -179,14 +119,12 @@ class _MotionWait(Node):
             self.get_logger().warning(str(error))
             label = None
         self.job = None
-        current = self.subject is self.center and elapsed < _INFERENCE_TIMEOUT
+        current = self.pending is not None and elapsed < _INFERENCE_TIMEOUT
         self.activity.publish(String(data=json.dumps({
             'output': label, 'latency': round(elapsed, 3), 'current': current,
         })))
-        if current:
-            self.label = label
-            if self.pending:
-                self._decide()
+        if current and label in ('passing', 'temporary'):
+            self.status.publish(String(data=f'wait ({label})'))
         elif self.pending:
             self._finish('replan')
 
@@ -194,8 +132,7 @@ class _MotionWait(Node):
         if decision == 'replan':
             self.output.publish(self.pending)
         self.status.publish(String(data=decision))
-        self.next_query = self.deadline
-        self.center = self.pending = None
+        self.pending = None
 
 
 def main():

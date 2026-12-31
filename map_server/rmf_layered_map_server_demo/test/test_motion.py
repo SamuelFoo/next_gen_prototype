@@ -13,27 +13,12 @@
 # limitations under the License.
 
 from concurrent.futures import Future
+import json
 from time import monotonic
 from unittest.mock import Mock
 
-from nav_msgs.msg import OccupancyGrid
-import numpy as np
-from rmf_layered_map_server_demo._geometry import _occupied
 from rmf_layered_map_server_demo.motion_wait import _MotionWait
 from rmf_prototype_msgs.msg import Plan, PlanError
-
-
-def test_cell_distance_and_rotated_origin():
-    grid = OccupancyGrid()
-    grid.info.width = grid.info.height = 1
-    grid.info.resolution = 1.
-    grid.data = [51]
-    grid.info.origin.position.x = 2.
-    grid.info.origin.orientation.w = grid.info.origin.orientation.z = 0.5**0.5
-    route = np.array([[0., 1.5], [3., 1.5]])
-    assert not len(_occupied(grid, route, 0.49))
-    assert np.allclose(_occupied(grid, route, 0.51), [[1.5, 0.5]])
-    assert len(_occupied(grid, route - [0., 1.], 0.))
 
 
 def test_late_reply_cannot_hold_a_replacement_plan():
@@ -41,22 +26,20 @@ def test_late_reply_cannot_hold_a_replacement_plan():
     relay.output = Mock()
     relay.activity = Mock()
     relay.status = Mock()
-    relay.plan = Plan()
-    relay.pending = PlanError(plan_id=relay.plan.plan_id)
-    relay.center = relay.subject = np.array([1.0, 0.0])
+    relay.pending = PlanError()
     relay.started = monotonic()
     relay.deadline = relay.started + 2.0
-    relay.label = None
     relay.job = Future()
     replacement = Plan()
     replacement.plan_id.plan_version = 1
+    # A clearance for another plan cannot resolve the outstanding report.
+    relay._cleared(replacement.plan_id)
+    relay.status.publish.assert_not_called()
     relay._plan(replacement)
 
-    # The same cell can also be blocked on the new route.
-    relay.center = relay.subject.copy()
     relay.job.set_result('passing')
     relay._tick()
     relay.output.publish.assert_not_called()
     assert relay.pending is None
     assert relay.status.publish.call_args.args[0].data == 'superseded'
-    assert relay.label is None
+    assert not json.loads(relay.activity.publish.call_args.args[0].data)['current']

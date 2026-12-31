@@ -15,6 +15,7 @@
 """Ask the local Qwen3-VL server about the current obstruction."""
 
 import base64
+from io import BytesIO
 import json
 from urllib.request import Request, urlopen
 
@@ -35,14 +36,17 @@ _PROMPT = '\n'.join([
 ])
 
 
-def _camera_image(msg):
-    """Decode an RGB camera frame, respecting row padding."""
+def _jpeg(msg):
+    """Encode an RGB camera frame, respecting row padding."""
     if (msg.encoding != 'rgb8' or not msg.width or not msg.height
             or msg.step < 3 * msg.width or len(msg.data) != msg.height * msg.step):
         return None
-    return Image.frombytes(
+    image = Image.frombytes(
         'RGB', (msg.width, msg.height), bytes(msg.data), 'raw', 'RGB', msg.step
     )
+    buffer = BytesIO()
+    image.save(buffer, 'JPEG', quality=95)
+    return buffer.getvalue()
 
 
 def _classify(jpeg, port, timeout):
