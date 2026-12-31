@@ -22,13 +22,14 @@ from PIL import Image
 
 
 _LABELS = {
-    'passing': 'actively travelling, walking, being ridden or carried',
-    'temporary': 'stopped temporarily in traffic or at a crossing',
-    'stationary': 'parked, unattended, standing still or installed in place',
-    'uncertain': 'unclear',
+    'passing': 'already crossing or being moved',
+    'temporary': 'someone paused in the way who may move soon',
+    'stationary': 'an unattended object or permanent obstruction',
+    'uncertain': 'cannot tell',
 }
 _PROMPT = '\n'.join([
-    'Classify the activity of the subject in the center of the view using its pose and surroundings.',
+    'What is the subject blocking the robot\'s path likely to do next? '
+    'Look for someone using or moving it.',
     *(f'{label}: {meaning}' for label, meaning in _LABELS.items()),
     'Reply with the label only.',
 ])

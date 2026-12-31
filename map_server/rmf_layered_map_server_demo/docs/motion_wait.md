@@ -17,7 +17,7 @@ ros2 launch rmf_layered_map_server_demo replan_obstacle.launch.py \
   scenario:=junction policy:=fixed obstacle:=pedestrian
 ```
 
-The robot starts at Pickup and heads to Dispatch. A shelf separates the direct route from a longer bypass. Watch which aisle the blue robot takes. Close RViz before starting the next delivery.
+The robot starts at Pickup and heads to Dispatch. A shelf separates the direct route from a longer bypass. Watch which aisle the blue triangle takes. Close RViz before starting the next delivery.
 
 * `obstacle:=pedestrian` starts with a pedestrian looking at a phone before stepping aside.
 * `obstacle:=pallet` leaves a loaded pallet in the aisle.
@@ -53,7 +53,7 @@ ros2 topic echo /robot1/motion/activity
 
 ## How the robot decides
 
-The vision policy sends one camera image as soon as the map shows an obstacle on the remaining route. The prompt asks the model to classify the activity of the subject in the center of the image using its pose and surroundings. You can inspect the JPEG on `/robot1/motion/input/compressed`. The `/robot1/motion/activity` topic reports the label, inference time in seconds, and whether the reply still applies.
+The vision policy sends one camera image as soon as the map shows an obstacle on the remaining route. The prompt asks what the obstacle is likely to do next and whether someone is using or moving it. You can inspect the JPEG on `/robot1/motion/input/compressed`. The `/robot1/motion/activity` topic reports the label, inference time in seconds, and whether the reply still applies.
 
 * For `passing` or `temporary`, the robot waits up to two seconds for the route to clear. The timer starts when the executor reports the blockage and includes any remaining inference time.
 * For `stationary` or `uncertain`, the robot requests a new plan if the route is still blocked. A missing frame, failed request, or inference timeout (1.8 seconds) has the same effect.
@@ -64,4 +64,4 @@ The demo assumes one visible obstruction ahead of the robot. The model can mista
 
 ## Simulation assets
 
-The junction uses the package's single-room map, the TurtleBot3 meshes from `nav2_minimal_tb3_sim` and [MaleVisitorPhone by Open Robotics](https://app.gazebosim.org/OpenRobotics/fuel/models/MaleVisitorPhone) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Gazebo's Python system loader animates the crossing. The demo converts the pedestrian poses to RViz meshes at startup. Only the display uses the simulated poses on `/aisle/scene`.
+The junction uses the package's single-room map, the TurtleBot3 model from `nav2_minimal_tb3_sim` and [MaleVisitorPhone by Open Robotics](https://app.gazebosim.org/OpenRobotics/fuel/models/MaleVisitorPhone) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Gazebo's Python system loader animates the crossing. The demo converts the pedestrian poses to RViz meshes at startup. Only the display uses the simulated poses on `/aisle/scene`.
