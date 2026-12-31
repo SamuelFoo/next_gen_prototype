@@ -14,10 +14,23 @@
 
 """Bake the Fuel actor's skinned poses as static mesh resources for RViz."""
 
+import os
+from pathlib import Path
 import shutil
 from xml.etree import ElementTree as ET
 
 import numpy as np
+
+
+def _visitor_assets():
+    cache = Path(os.environ.get('GZ_FUEL_CACHE_PATH', Path.home() / '.gz/fuel'))
+    meshes = cache / 'fuel.gazebosim.org/openrobotics/models/malevisitorphone/1/meshes'
+    if not meshes.is_dir():
+        raise FileNotFoundError(
+            'Download the pedestrian first with gz fuel download -u '
+            'https://fuel.gazebosim.org/1.0/OpenRobotics/models/MaleVisitorPhone/1'
+        )
+    return meshes
 
 
 def _numbers(node, dtype=float):
@@ -91,7 +104,8 @@ def _bake(assets, out, mode):
         tree.write(out / f'{mode}{i}.dae', xml_declaration=True, encoding='utf-8')
 
 
-def _visitor_meshes(assets, directory):
+def _visitor_meshes(directory):
+    assets = _visitor_assets()
     for mode in ('walk', 'idle'):
         _bake(assets, directory, mode)
     shutil.copy(assets / 'MaleVisitorPhone_Diffuse.png', directory)

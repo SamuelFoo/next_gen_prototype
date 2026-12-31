@@ -4,6 +4,12 @@ The replanning demo normally sends a blockage report straight to the path server
 
 ## Run the junction demo
 
+For `pedestrian` and `moving_trolley`, download the pedestrian once into the Gazebo Fuel cache. The other two cases work without the download.
+
+```bash
+gz fuel download -u https://fuel.gazebosim.org/1.0/OpenRobotics/models/MaleVisitorPhone/1
+```
+
 In a sourced ROS 2 workspace, launch one delivery at a time. Gazebo runs the simulation and RViz shows the robot camera, the RMF plan in green and lidar returns in orange.
 
 ```bash

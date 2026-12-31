@@ -15,18 +15,18 @@
 """Display live junction observations and relay decisions in RViz."""
 
 import json
-from functools import lru_cache, partial
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
 
-from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseArray
 import rclpy
 from PIL import Image as Pillow
 from PIL import ImageDraw, ImageFont
 from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rmf_layered_map_msgs.msg import MapRegionUpdate
 from sensor_msgs.msg import CompressedImage, Image
@@ -37,32 +37,6 @@ from ._junction_markers import _actors, _fixtures, _observation, _route
 from ._vision import _camera_image
 from ._visitor import _visitor_meshes
 from .motion_wait import _INFERENCE_TIMEOUT, _WAIT
-
-_SCENE = '/aisle/scene'
-_SCAN = '/map/region_updates'
-_PATH = '/robot1/path_markers'
-_MISSION = '/aisle/mission'
-_CAMERA = '/robot1/inner/camera/image'
-_INPUT = '/robot1/motion/input/compressed'
-_REPLY = '/robot1/motion/activity'
-_DECISION = '/robot1/motion/decision'
-_SOURCE = {
-    _SCENE: PoseArray,
-    _SCAN: MapRegionUpdate,
-    _PATH: MarkerArray,
-    _MISSION: String,
-    _CAMERA: Image,
-    _INPUT: CompressedImage,
-    _REPLY: String,
-    _DECISION: String,
-}
-_DISPLAYS = {
-    'warehouse': MarkerArray,
-    'actors': MarkerArray,
-    'observation': MarkerArray,
-    'plan': MarkerArray,
-    'decisions': Image,
-}
 
 
 @lru_cache
@@ -101,70 +75,87 @@ _POLICIES = {
 }
 
 
-class _Display:
-    def __init__(self, policy, meshes):
+class _Display(Node):
+    def __init__(self, meshes):
+        super().__init__('aisle_display')
+        self.policy = self.declare_parameter('policy', 'immediate').value
+        obstacle = self.declare_parameter('obstacle', 'pedestrian').value
         self.meshes = meshes
+        if obstacle in ('pedestrian', 'moving_trolley'):
+            _visitor_meshes(meshes)
         self.plan = -1
         self.mission = 'ready'
-        self.policy = policy
-        self.camera = self.frame = self.candidate = None
-        self.event = None
+        self.camera = self.event = None
+        self.frame = {}
         self.position = -7.5
-        self.next_draw = 0
 
-    def consume(self, topic, msg, now):
-        if topic == _SCENE:
-            yield 'actors', _actors(msg.poses, self.meshes)
-            self.position = msg.poses[0].position.x
-            if now < self.next_draw:
-                return
-        elif topic == _SCAN:
-            yield 'observation', _observation(msg)
-            return
-        elif topic == _PATH:
-            for m in msg.markers:
-                if m.type == Marker.LINE_STRIP and m.points:
-                    self.plan += 1
-                    yield 'plan', _route(m)
-                    break
-            else:
-                return
-        elif topic == _MISSION:
-            self.mission = msg.data
-        elif topic == _CAMERA:
-            self.camera = msg
-            return
-        elif topic == _INPUT:
-            self.frame = Pillow.open(BytesIO(msg.data)).resize((168, 126))
-            self.candidate = None
-            return
-        elif topic == _REPLY:
-            # Only show a prefetched reply if the executor also reports a blockage.
-            result = json.loads(msg.data)
-            if result['current']:
-                self.candidate = {
-                    'image': self.frame,
-                    'label': result['output'] or 'no reply',
-                    'ms': round(result['latency'] * 1000),
-                    'time': now,
-                }
-            return
-        elif topic == _DECISION:
-            if not self.event or self.event['action'] != 'wait':
-                self.event = {'plan': self.plan, 'started': now}
-                if self.policy == 'vision':
-                    self.event['image'] = self.frame
-                elif self.camera:
-                    image = _camera_image(self.camera)
-                    if image:
-                        self.event['image'] = image.resize((168, 126))
-            if self.candidate and now - self.candidate['time'] <= _INFERENCE_TIMEOUT:
-                self.event.update(self.candidate)
-            self.candidate = None
-            self.event['action'] = 'wait' if msg.data.startswith('wait') else msg.data
-            self.event['duration'] = now - self.event['started']
-        self.next_draw = now + 0.1
-        yield 'decisions', self._panel(now)
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        sensor = qos_profile_sensor_data
+        warehouse = self.create_publisher(MarkerArray, '/aisle/warehouse', latched)
+        warehouse.publish(_fixtures(obstacle))
+        self.actors = self.create_publisher(MarkerArray, '/aisle/actors', 3)
+        self.observation = self.create_publisher(MarkerArray, '/aisle/observation', 3)
+        self.route = self.create_publisher(MarkerArray, '/aisle/plan', latched)
+        self.panel = self.create_publisher(Image, '/aisle/decisions', 3)
+
+        self.create_subscription(PoseArray, '/aisle/scene', self._scene, sensor)
+        self.create_subscription(MapRegionUpdate, '/map/region_updates', self._scan, sensor)
+        self.create_subscription(MarkerArray, '/robot1/path_markers', self._path, latched)
+        self.create_subscription(String, '/aisle/mission', self._mission, latched)
+        if self.policy == 'vision':
+            self.create_subscription(
+                CompressedImage, '/robot1/motion/input/compressed', self._input, sensor
+            )
+            self.create_subscription(String, '/robot1/motion/activity', self._reply, 10)
+        else:
+            self.create_subscription(Image, '/robot1/inner/camera/image', self._camera, sensor)
+        self.create_subscription(String, '/robot1/motion/decision', self._decision, 10)
+        self.create_timer(0.1, lambda: self.panel.publish(self._panel(monotonic())))
+
+    def _scene(self, msg):
+        self.position = msg.poses[0].position.x
+        self.actors.publish(_actors(msg.poses, self.meshes))
+
+    def _scan(self, msg):
+        self.observation.publish(_observation(msg))
+
+    def _path(self, msg):
+        for marker in msg.markers:
+            if marker.type == Marker.LINE_STRIP and marker.points:
+                self.plan += 1
+                self.route.publish(_route(marker))
+                break
+
+    def _mission(self, msg):
+        self.mission = msg.data
+
+    def _camera(self, msg):
+        self.camera = msg
+
+    def _input(self, msg):
+        self.frame = {
+            'image': Pillow.open(BytesIO(msg.data)).resize((168, 126)),
+            'time': monotonic(),
+        }
+
+    def _reply(self, msg):
+        result = json.loads(msg.data)
+        if result['current']:
+            self.frame['label'] = result['output'] or 'no reply'
+            self.frame['ms'] = round(result['latency'] * 1000)
+
+    def _decision(self, msg):
+        now = monotonic()
+        if not self.event or self.event['action'] != 'wait':
+            if self.camera:
+                image = _camera_image(self.camera)
+                self.frame = {'image': image.resize((168, 126)) if image else None}
+            elif now - self.frame.get('time', now) > _INFERENCE_TIMEOUT:
+                self.frame = {}
+            # The reply and decision can arrive in either order on separate topics.
+            self.event = {'plan': self.plan, 'started': now, 'frame': self.frame}
+        self.event['action'] = msg.data.split()[0]
+        self.event['duration'] = now - self.event['started']
 
     def _panel(self, now):
         panel = Pillow.new('RGB', (544, 450), '#f7f9fa')
@@ -205,12 +196,13 @@ class _Display:
             elif self.mission != 'failed':
                 text(21, 312, 'Watch the green route at the crossing.', 22, 'R', muted)
         else:
-            if event.get('image'):
-                panel.paste(event['image'], (21, 239))
+            frame = event['frame']
+            if frame.get('image'):
+                panel.paste(frame['image'], (21, 239))
             if self.policy == 'vision':
-                if 'label' in event:
-                    text(207, 239, f'Model reply in {event["ms"]} ms', 19, 'M', muted)
-                    text(207, 267, event['label'], 24, 'B')
+                if 'label' in frame:
+                    text(207, 239, f'Model reply in {frame["ms"]} ms', 19, 'M', muted)
+                    text(207, 267, frame['label'], 24, 'B')
                 elif event['action'] == 'wait':
                     text(207, 258, 'Waiting for model', 21, 'M', muted)
                 else:
@@ -258,44 +250,12 @@ class _Display:
 def main():
     """Publish junction markers and the decision panel for RViz."""
     rclpy.init()
-    node = rclpy.create_node('aisle_display')
-    policy = node.declare_parameter('policy', 'immediate').value
-    obstacle = node.declare_parameter('obstacle', 'pedestrian').value
-    directory = TemporaryDirectory()
-    meshes = Path(directory.name)
-    if obstacle in ('pedestrian', 'moving_trolley'):
-        share = Path(get_package_share_directory('rmf_layered_map_server_demo'))
-        _visitor_meshes(share / 'models/junction', meshes)
-    display = _Display(policy, meshes)
-    latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-    publishers = {
-        name: node.create_publisher(
-            kind, '/aisle/' + name, latched if name in ('warehouse', 'plan') else 3
-        )
-        for name, kind in _DISPLAYS.items()
-    }
-
-    def receive(topic, msg):
-        for name, data in display.consume(topic, msg, monotonic()):
-            publishers[name].publish(data)
-
-    for topic, kind in _SOURCE.items():
-        if topic == _CAMERA and policy == 'vision':
-            continue
-        if topic in (_INPUT, _REPLY) and policy != 'vision':
-            continue
-        node.create_subscription(
-            kind,
-            topic,
-            partial(receive, topic),
-            latched if topic in (_PATH, _MISSION) else qos_profile_sensor_data,
-        )
-    publishers['warehouse'].publish(_fixtures(obstacle))
-    try:
-        rclpy.spin(node)
-    except (KeyboardInterrupt, ExternalShutdownException):
-        pass
-    finally:
-        directory.cleanup()
-        node.destroy_node()
-        rclpy.try_shutdown()
+    with TemporaryDirectory() as directory:
+        node = _Display(Path(directory))
+        try:
+            rclpy.spin(node)
+        except (KeyboardInterrupt, ExternalShutdownException):
+            pass
+        finally:
+            node.destroy_node()
+            rclpy.try_shutdown()

@@ -35,9 +35,10 @@ By default, the demo opens three robot-local RViz windows and one combined-map v
 
 This demo connects the layered map server to the path server, plan executor, and Nav2 traffic bridge. It exercises the `CODE_PATH_BLOCKED` replanning flow from [PR #39](https://github.com/open-rmf/next_gen_prototype/pull/39).
 
-Use the single-robot [junction demo](docs/motion_wait.md) to compare immediate replanning, a fixed wait and a local vision model at a crossing.
+Use the single-robot [junction demo](docs/motion_wait.md) to compare immediate replanning, a fixed wait and a local vision model at a crossing. Download the pedestrian once before running this example.
 
 ```bash
+gz fuel download -u https://fuel.gazebosim.org/1.0/OpenRobotics/models/MaleVisitorPhone/1
 ros2 launch rmf_layered_map_server_demo replan_obstacle.launch.py \
   scenario:=junction policy:=fixed obstacle:=pedestrian
 ```

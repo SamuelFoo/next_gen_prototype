@@ -21,16 +21,17 @@ from urllib.request import Request, urlopen
 from PIL import Image
 
 
-_LABELS = ('passing', 'temporary', 'stationary', 'uncertain')
-_PROMPT = (
-    'Classify the activity of the subject in the center of the view '
-    'using its pose and surroundings.\n'
-    'passing: actively travelling, walking, being ridden or carried\n'
-    'temporary: stopped temporarily in traffic or at a crossing\n'
-    'stationary: parked, unattended, standing still or installed in place\n'
-    'uncertain: unclear\n'
-    'Reply with the label only.'
-)
+_LABELS = {
+    'passing': 'actively travelling, walking, being ridden or carried',
+    'temporary': 'stopped temporarily in traffic or at a crossing',
+    'stationary': 'parked, unattended, standing still or installed in place',
+    'uncertain': 'unclear',
+}
+_PROMPT = '\n'.join([
+    'Classify the activity of the subject in the center of the view using its pose and surroundings.',
+    *(f'{label}: {meaning}' for label, meaning in _LABELS.items()),
+    'Reply with the label only.',
+])
 
 
 def _camera_image(msg):

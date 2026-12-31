@@ -21,6 +21,8 @@ from xml.etree import ElementTree as ET
 from PIL import Image
 import yaml
 
+from ._visitor import _visitor_assets
+
 PALLET = (-2.5, 0.5, 0)
 CART = (-2.5, 0.20, 0)
 SIGN = (9.408, 0.50, 1.38)
@@ -191,14 +193,14 @@ def _prepare_junction(share, directory, obstacle, default_params):
     if obstacle == 'pallet':
         _model(world, 'pallet', PALLET, _freight(), [((0, 0, 0.62), (0.61, 1.54, 1.24), '')])
     if obstacle in ('pedestrian', 'moving_trolley'):
+        meshes = _visitor_assets()
         actor = ET.SubElement(world, 'actor', name='visitor')
         skin = ET.SubElement(actor, 'skin')
-        ET.SubElement(skin, 'filename').text = str(assets / 'MaleVisitorPhoneWalk.dae')
+        ET.SubElement(skin, 'filename').text = str(meshes / 'MaleVisitorPhoneWalk.dae')
         for mode in ('walk', 'idle'):
             animation = ET.SubElement(actor, 'animation', name=mode)
-            ET.SubElement(animation, 'filename').text = str(
-                assets / f'MaleVisitorPhone{mode.title()}.dae'
-            )
+            mesh = meshes / f'MaleVisitorPhone{mode.title()}.dae'
+            ET.SubElement(animation, 'filename').text = str(mesh)
             ET.SubElement(animation, 'interpolate_x').text = 'false'
     plugin = ET.SubElement(
         world, 'plugin', filename='gz-sim-python-system-loader-system',

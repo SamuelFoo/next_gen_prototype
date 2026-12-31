@@ -331,16 +331,16 @@ def generate_replan_launch_description(
         remappings=remappings,
         output='both',
     )
-    traffic_args = []
     if junction:
         agents = work / 'agents.yaml'
-        traffic_args = ['-c', str(agents)]
         agents.write_text('agents:\n  robot1:\n')
+    else:
+        agents = Path(get_package_share_directory('rmf_nav2_traffic')) / 'config/config.yaml'
     nav2_traffic = Node(
         package='rmf_nav2_traffic',
         executable='nav2_traffic',
         name='nav2_traffic',
-        arguments=traffic_args,
+        arguments=['-c', str(agents)],
         output='both',
         parameters=[{'use_sim_time': True}],
     )
