@@ -21,7 +21,7 @@ from std_msgs.msg import ColorRGBA
 from visualization_msgs.msg import Marker, MarkerArray
 
 from ._geometry import _yaw_from_quaternion
-from ._junction import CART, PALLET, SIGN, _details, _freight, _rgb, _solids, _trolley
+from ._junction import CART, PALLET, _details, _freight, _rgb, _solids, _trolley
 from .replan_obstacle_demo import GOAL_MARKER_Z, star_marker
 
 
@@ -86,8 +86,6 @@ def _fixtures(obstacle):
     markers = [
         _panels('racks', _solids()),
         *_boxes('details', _details()),
-        _mesh('sign', 0, 'package://rmf_layered_map_server_demo/models/junction/dispatch.dae',
-              SIGN, 1.0, 0),
     ]
     if obstacle == 'pallet':
         markers.extend(_boxes('pallet', _freight(), PALLET))

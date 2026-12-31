@@ -25,7 +25,6 @@ from ._visitor import _visitor_assets
 
 PALLET = (-2.5, 0.5, 0)
 CART = (-2.5, 0.20, 0)
-SIGN = (9.408, 0.50, 1.38)
 
 
 def _rgb(color):
@@ -143,7 +142,7 @@ def _model(world, name, origin, boxes, collisions=()):
                     ET.SubElement(material, key).text = ' '.join(map(str, _rgb(color))) + ' 1'
 
 
-def _add_warehouse(world, assets):
+def _add_warehouse(world):
     scene = ET.SubElement(world, 'scene')
     ET.SubElement(scene, 'ambient').text = '0.59 0.61 0.65 1'
     ET.SubElement(scene, 'background').text = '0.78 0.84 0.86 1'
@@ -166,11 +165,6 @@ def _add_warehouse(world, assets):
         for key in ('ambient', 'diffuse'):
             ET.SubElement(material, key).text = '0.58 0.65 0.69 1'
     _model(world, 'warehouse', (0, 0, 0), [*_solids(), *_details()], _solids())
-    station = world.find("model[@name='warehouse']/link")
-    board = ET.SubElement(station, 'visual', name='dispatch')
-    ET.SubElement(board, 'pose').text = ' '.join(map(str, SIGN)) + ' 0 0 0'
-    mesh = ET.SubElement(ET.SubElement(board, 'geometry'), 'mesh')
-    ET.SubElement(mesh, 'uri').text = str(assets / 'dispatch.dae')
     ceiling = [((0, 0, 3.8), (20, 16, 0.1), 'c5d0d4')]
     for i in (-7.5, -4.5, -1.5, 1.5, 4.5, 7.5):
         ceiling.append(((i, 0, 3.65), (0.14, 16, 0.21), '637583'))
@@ -184,10 +178,9 @@ def _add_warehouse(world, assets):
 
 
 def _prepare_junction(share, directory, obstacle, default_params):
-    assets = Path(share) / 'models/junction'
     tree = ET.parse(Path(share) / 'worlds/single_room.sdf')
     world = tree.getroot().find('world')
-    _add_warehouse(world, assets)
+    _add_warehouse(world)
     if obstacle in ('moving_trolley', 'parked_trolley'):
         _model(world, 'trolley', CART, _trolley(), [((0, 0, 0.4), (0.58, 0.84, 0.8), '')])
     if obstacle == 'pallet':

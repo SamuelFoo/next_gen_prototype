@@ -176,7 +176,7 @@ class _Display(Node):
 
         # Horizontal position in this aisle, independent of the changing RMF path.
         text(21, 163, 'Pickup', 18, 'M', muted)
-        text(522, 163, 'Dispatch 01', 18, 'M', muted, 'rt')
+        text(522, 163, 'Dispatch', 18, 'M', muted, 'rt')
         x = round(31 + 481 * min(1, max(0, (self.position + 7.5) / 15)))
         draw.line((31, 199, 512, 199), '#c9d6dc', 5)
         draw.line((31, 199, x, 199), '#2172aa', 5)
@@ -186,13 +186,13 @@ class _Display(Node):
         if self.mission != 'accepted' or not event:
             status = {
                 'ready': 'Ready at pickup',
-                'accepted': 'Heading to Dispatch 01',
+                'accepted': 'Heading to Dispatch',
                 'succeeded': 'Delivery complete',
                 'failed': 'Navigation failed',
             }[self.mission]
             text(21, 259, status, 32, 'B', teal if self.mission == 'succeeded' else ink)
             if self.mission == 'succeeded':
-                text(21, 312, 'The robot reached Dispatch 01.', 22, 'R', muted)
+                text(21, 312, 'The robot reached Dispatch.', 22, 'R', muted)
             elif self.mission != 'failed':
                 text(21, 312, 'Watch the green route at the crossing.', 22, 'R', muted)
         else:
