@@ -29,9 +29,10 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rmf_layered_map_msgs.msg import MapRegionUpdate
+from rmf_prototype_msgs.msg import Plan
 from sensor_msgs.msg import CompressedImage, Image
 from std_msgs.msg import String
-from visualization_msgs.msg import Marker, MarkerArray
+from visualization_msgs.msg import MarkerArray
 
 from ._junction_markers import _actors, _fixtures, _observation, _route
 from ._vision import _camera_image
@@ -92,7 +93,7 @@ class _Display(Node):
 
         self.create_subscription(PoseArray, '/aisle/scene', self._scene, sensor)
         self.create_subscription(MapRegionUpdate, '/map/region_updates', self._scan, sensor)
-        self.create_subscription(MarkerArray, '/robot1/path_markers', self._path, latched)
+        self.create_subscription(Plan, '/robot1/plan', self._path, latched)
         self.create_subscription(String, '/aisle/mission', self._mission, latched)
         if self.policy == 'vision':
             self.create_subscription(
@@ -113,12 +114,9 @@ class _Display(Node):
     def _scan(self, msg):
         self.observation.publish(_observation(msg))
 
-    def _path(self, msg):
-        for marker in msg.markers:
-            if marker.type == Marker.LINE_STRIP and marker.points:
-                self.plan += 1
-                self.route.publish(_route(marker))
-                break
+    def _path(self, plan):
+        self.plan = plan.plan_id.plan_version
+        self.route.publish(_route(plan))
 
     def _mission(self, msg):
         self.mission = msg.data

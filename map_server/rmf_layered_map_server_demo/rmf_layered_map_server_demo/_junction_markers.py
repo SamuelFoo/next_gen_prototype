@@ -171,9 +171,9 @@ def _observation(update):
     return MarkerArray(markers=[visible, front, hits])
 
 
-def _route(path):
-    # Lift and thicken a copy of the actual RMF line so it clears the floor paint.
-    path.pose.position.z = 0.072
-    path.scale.x = 0.105
-    path.color.r, path.color.g, path.color.b = _rgb('00ce39')
+def _route(plan):
+    # Keep the route above the floor markings.
+    path = _marker('robot1', 0, Marker.LINE_STRIP, (0, 0, 0.072), (0.105, 0, 0), '00ce39')
+    path.header.stamp = plan.start_time
+    path.points = [Point(x=float(wp.position[0]), y=float(wp.position[1])) for wp in plan.waypoints]
     return MarkerArray(markers=[path])
