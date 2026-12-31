@@ -37,6 +37,7 @@ from ._junction_markers import _actors, _fixtures, _observation, _route
 from ._vision import _camera_image
 from ._visitor import _visitor_meshes
 from .motion_wait import _INFERENCE_TIMEOUT, _WAIT
+from .replan_scenarios import JUNCTION_SCENARIO
 
 
 @lru_cache
@@ -87,7 +88,7 @@ class _Display(Node):
         self.mission = 'ready'
         self.camera = self.event = None
         self.frame = {}
-        self.position = -7.5
+        self.progress = 0.0
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         sensor = qos_profile_sensor_data
@@ -113,7 +114,9 @@ class _Display(Node):
         self.create_timer(0.1, lambda: self.panel.publish(self._panel(monotonic())))
 
     def _scene(self, msg):
-        self.position = msg.poses[0].position.x
+        robot = JUNCTION_SCENARIO.robots[0]
+        start = robot.pose[0]
+        self.progress = (msg.poses[0].position.x - start) / (robot.goal[0] - start)
         self.actors.publish(_actors(msg.poses, self.meshes))
 
     def _scan(self, msg):
@@ -177,7 +180,7 @@ class _Display(Node):
         # Horizontal position in this aisle, independent of the changing RMF path.
         text(21, 163, 'Pickup', 18, 'M', muted)
         text(522, 163, 'Dispatch', 18, 'M', muted, 'rt')
-        x = round(31 + 481 * min(1, max(0, (self.position + 7.5) / 15)))
+        x = round(31 + 481 * min(1, max(0, self.progress)))
         draw.line((31, 199, 512, 199), '#c9d6dc', 5)
         draw.line((31, 199, x, 199), '#2172aa', 5)
         draw.ellipse((x - 8, 191, x + 8, 207), '#157ccb')

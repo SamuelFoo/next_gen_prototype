@@ -23,6 +23,7 @@ import yaml
 
 from ._visitor import _visitor_assets
 
+_RACKS = (-6.52, -1.01, 2.17, 7.45)
 PALLET = (-2.5, 0.5, 0)
 CART = (-2.5, 0.20, 0)
 
@@ -82,13 +83,12 @@ def _solids():
     for x, length in ((-5.9, 5.2), (3.4, 10.2)):
         yield (x, -0.5, 0.56), (length, 0.5, 1.12), '476681'
     yield (0, -2.8, 0.55), (17, 0.6, 1.1), '476681'
-    for x in (-6.52, -1.01, 2.17, 7.45):
+    for x in _RACKS:
         yield (x, 5.42, 0.14), (2.56, 1.01, 0.28), '365970'
 
 
 def _details():
     yield (9.16, 0.5, 0.73), (0.66, 3.02, 0.065), '304650'
-    yield (9.45, 0.5, 1.38), (0.072, 2.14, 0.58), '263f50'
     for side in (-1, 1):
         y = 0.5 + side * 1.15
         yield (9.17, y, 0.92), (0.46, 0.56, 0.31), 'd6a76f'
@@ -97,7 +97,7 @@ def _details():
         yield (8.864, 0.5 + side * 0.75, 0.412), (0.025, 1.39, 0.44), '407d8b'
         yield (8.844, 0.5 + side * 0.75, 0.58), (0.02, 0.27, 0.055), 'dae3e3'
     yield (9.17, 0.5, 0.78), (0.405, 0.98, 0.022), '728b98'
-    for i, x in enumerate((-6.52, -1.01, 2.17, 7.45)):
+    for i, x in enumerate(_RACKS):
         y = 5.42
         height = 2.3
         for u in (-1.24, 1.24):
@@ -164,7 +164,8 @@ def _add_warehouse(world):
         material = ET.SubElement(visual, 'material')
         for key in ('ambient', 'diffuse'):
             ET.SubElement(material, key).text = '0.58 0.65 0.69 1'
-    _model(world, 'warehouse', (0, 0, 0), [*_solids(), *_details()], _solids())
+    racks = list(_solids())
+    _model(world, 'warehouse', (0, 0, 0), [*racks, *_details()], racks)
     ceiling = [((0, 0, 3.8), (20, 16, 0.1), 'c5d0d4')]
     for i in (-7.5, -4.5, -1.5, 1.5, 4.5, 7.5):
         ceiling.append(((i, 0, 3.65), (0.14, 16, 0.21), '637583'))

@@ -91,6 +91,32 @@ def generate_replan_launch_description(
             OpaqueFunction(function=lambda context: directory.cleanup())
         ])))
 
+        # Match the nested Gazebo launch for the camera bridge and world commands.
+        policy_actions.append(SetEnvironmentVariable(
+            'GZ_PARTITION', os.environ.get('GZ_PARTITION', 'sim')
+        ))
+        sim = get_package_share_directory('nav2_minimal_tb3_sim')
+        path = work / 'motion.sdf.xacro'
+        _camera_model(os.path.join(sim, 'urdf', 'gz_waffle.sdf.xacro')).write(path)
+        model_args.append('robot_sdf:=' + str(path))
+        bridges = [
+            '/robot1/inner/camera/image@sensor_msgs/msg/Image[gz.msgs.Image',
+            '/robot1/inner/camera/info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo',
+        ]
+        if junction:
+            bridges.append('/aisle/scene@geometry_msgs/msg/PoseArray[gz.msgs.Pose_V')
+        policy_actions.extend([
+            Node(package='ros_gz_bridge', executable='parameter_bridge', arguments=bridges),
+            Node(
+                package='tf2_ros', executable='static_transform_publisher',
+                namespace='robot1/inner',
+                arguments=['--x', '0.15', '--z', '0.65', '--roll', '-1.570796327',
+                           '--yaw', '-1.570796327', '--frame-id', 'base_link',
+                           '--child-frame-id', 'motion_optical'],
+                remappings=[('/tf_static', 'tf_static')],
+            ),
+        ])
+
     if junction:
         from ._junction import _prepare_junction
         _prepare_junction(demo_share, work, obstacle, default_params)
@@ -189,34 +215,6 @@ def generate_replan_launch_description(
             description='Radius excluded from each robot scan.',
         ),
     ]
-
-    if junction or policy == 'vision':
-        # Match the nested Gazebo launch for the camera bridge and world commands.
-        policy_actions.append(SetEnvironmentVariable(
-            'GZ_PARTITION', os.environ.get('GZ_PARTITION', 'sim')
-        ))
-        sim = get_package_share_directory('nav2_minimal_tb3_sim')
-        model = _camera_model(os.path.join(sim, 'urdf', 'gz_waffle.sdf.xacro'))
-        path = work / 'motion.sdf.xacro'
-        model.write(path)
-        model_args.append('robot_sdf:=' + str(path))
-        bridges = [
-            '/robot1/inner/camera/image@sensor_msgs/msg/Image[gz.msgs.Image',
-            '/robot1/inner/camera/info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo',
-        ]
-        if junction:
-            bridges.append('/aisle/scene@geometry_msgs/msg/PoseArray[gz.msgs.Pose_V')
-        policy_actions.extend([
-            Node(package='ros_gz_bridge', executable='parameter_bridge', arguments=bridges),
-            Node(
-                package='tf2_ros', executable='static_transform_publisher',
-                namespace='robot1/inner',
-                arguments=['--x', '0.15', '--z', '0.65', '--roll', '-1.570796327',
-                           '--yaw', '-1.570796327', '--frame-id', 'base_link',
-                           '--child-frame-id', 'motion_optical'],
-                remappings=[('/tf_static', 'tf_static')],
-            ),
-        ])
 
     if junction:
         model_args.extend(['start_gazebo:=False', 'has_clock:=True'])

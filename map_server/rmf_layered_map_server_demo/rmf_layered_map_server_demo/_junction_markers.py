@@ -23,6 +23,7 @@ from visualization_msgs.msg import Marker, MarkerArray
 from ._geometry import _yaw_from_quaternion
 from ._junction import CART, PALLET, _details, _freight, _rgb, _solids, _trolley
 from .replan_obstacle_demo import GOAL_MARKER_Z, star_marker
+from .replan_scenarios import JUNCTION_SCENARIO
 
 
 def _marker(ns, index, kind, pos, size, color, alpha=1.0, yaw=0):
@@ -91,11 +92,12 @@ def _fixtures(obstacle):
         markers.extend(_boxes('pallet', _freight(), PALLET))
     elif obstacle == 'parked_trolley':
         markers.extend(_boxes('trolley', _trolley(), CART))
-    goal = star_marker(0, 7.5, 0.5, (0.03, 0.56, 0.52, 0.85))
+    robot = JUNCTION_SCENARIO.robots[0]
+    goal = star_marker(0, *robot.goal, (0.03, 0.56, 0.52, 0.85))
     goal.pose.position.z = 0.014 - GOAL_MARKER_Z
     markers.append(goal)
-    markers.append(_text('destination', 'Dispatch', (7.5, -0.75, 0.12), 0.38, '18485b'))
-    markers.append(_text('start', 'Pickup', (-7.5, -0.75, 0.12), 0.38, '18485b'))
+    markers.append(_text('start', 'Pickup', (robot.pose[0], -0.75, 0.12), 0.38, '18485b'))
+    markers.append(_text('destination', 'Dispatch', (robot.goal[0], -0.75, 0.12), 0.38, '18485b'))
     return MarkerArray(markers=markers)
 
 
@@ -134,30 +136,16 @@ def _actors(poses, meshes):
     ):
         uri = f'package://nav2_minimal_tb3_sim/models/turtlebot3_model/meshes/{part}.dae'
         markers.append(_mesh('robot1', i, uri, at(u, v, h), 0.001, yaw))
-    markers.extend(
-        [
-            _marker(
-                'camera',
-                0,
-                Marker.CUBE,
-                at(0.097, 0, 0.36),
-                (0.031, 0.036, 0.56),
-                '405463',
-                yaw=yaw,
-            ),
-            _marker(
-                'camera',
-                1,
-                Marker.CUBE,
-                at(0.113, 0, 0.65),
-                (0.066, 0.15, 0.065),
-                '276caa',
-                yaw=yaw,
-            ),
-            _marker('base', 0, Marker.CYLINDER, (x, y, 0.046), (0.70, 0.70, 0.02), '0878cb', 0.80),
-            _text('name', 'robot1', (x, y, 1.06), 0.35, '09559c'),
-        ]
-    )
+    markers.append(_marker(
+        'camera', 0, Marker.CUBE, at(0.097, 0, 0.36), (0.031, 0.036, 0.56), '405463', yaw=yaw,
+    ))
+    markers.append(_marker(
+        'camera', 1, Marker.CUBE, at(0.113, 0, 0.65), (0.066, 0.15, 0.065), '276caa', yaw=yaw,
+    ))
+    markers.append(_marker(
+        'base', 0, Marker.CYLINDER, (x, y, 0.046), (0.70, 0.70, 0.02), '0878cb', 0.80,
+    ))
+    markers.append(_text('name', 'robot1', (x, y, 1.06), 0.35, '09559c'))
     tip = _marker('heading', 0, Marker.TRIANGLE_LIST, (x, y, 0.064), (1, 1, 1), '0066b9', yaw=yaw)
     tip.points = [Point(x=a, y=b) for a, b in [(0.3, -0.18), (0.64, 0.0), (0.3, 0.18)]]
     markers.append(tip)
