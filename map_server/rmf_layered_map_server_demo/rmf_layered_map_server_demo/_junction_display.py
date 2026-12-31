@@ -41,20 +41,11 @@ from .replan_scenarios import JUNCTION_SCENARIO
 
 
 @lru_cache
-def _font(weight, size):
-    path = Path('/usr/share/fonts/truetype/ubuntu') / f'Ubuntu-{weight}.ttf'
-    if not path.exists():
-        path = 'DejaVuSans-Bold.ttf' if weight == 'B' else 'DejaVuSans.ttf'
+def _font(size, bold):
     try:
-        font = ImageFont.truetype(str(path), size)
+        return ImageFont.truetype('DejaVuSans-Bold.ttf' if bold else 'DejaVuSans.ttf', size)
     except OSError:
         return ImageFont.load_default(size=size)
-    if font.getname()[0] == 'Ubuntu' and font.getname()[1] == 'Regular' and weight != 'R':
-        try:
-            font.set_variation_by_axes([100, 650 if weight == 'B' else 500])
-        except OSError:
-            pass
-    return font
 
 
 _POLICIES = {
@@ -166,20 +157,20 @@ class _Display(Node):
         ink, muted = '#17354a', '#456071'
         teal, amber, rust = '#00694c', '#875200', '#a2380c'
 
-        def text(x, y, label, size=20, weight='R', color=ink, anchor='lt'):
-            draw.text((x, y), label, font=_font(weight, size), fill=color, anchor=anchor)
+        def text(x, y, label, size, color=ink, anchor='lt', bold=False):
+            draw.text((x, y), label, font=_font(size, bold), fill=color, anchor=anchor)
 
         title, first, second = _POLICIES[self.policy]
         draw.rectangle((0, 0, 543, 67), '#20394b')
-        text(21, 20, title, 28, 'B', '#ffffff')
+        text(21, 20, title, 26, '#ffffff', bold=True)
         if self.plan >= 0:
-            text(522, 24, f'RMF plan {self.plan}', 21, 'M', '#adf7bf', 'rt')
+            text(522, 24, f'RMF plan {self.plan}', 21, '#adf7bf', 'rt')
         text(21, 86, first, 22)
         text(21, 115, second, 22)
 
         # Horizontal position in this aisle, independent of the changing RMF path.
-        text(21, 163, 'Pickup', 18, 'M', muted)
-        text(522, 163, 'Dispatch', 18, 'M', muted, 'rt')
+        text(21, 163, 'Pickup', 18, muted)
+        text(522, 163, 'Dispatch', 18, muted, 'rt')
         x = round(31 + 481 * min(1, max(0, self.progress)))
         draw.line((31, 199, 512, 199), '#c9d6dc', 5)
         draw.line((31, 199, x, 199), '#2172aa', 5)
@@ -193,31 +184,31 @@ class _Display(Node):
                 'succeeded': 'Delivery complete',
                 'failed': 'Navigation failed',
             }[self.mission]
-            text(21, 259, status, 32, 'B', teal if self.mission == 'succeeded' else ink)
+            text(21, 259, status, 32, teal if self.mission == 'succeeded' else ink, bold=True)
             if self.mission == 'succeeded':
-                text(21, 312, 'The robot reached Dispatch.', 22, 'R', muted)
+                text(21, 312, 'The robot reached Dispatch.', 22, muted)
             elif self.mission != 'failed':
-                text(21, 312, 'Watch the green route at the crossing.', 22, 'R', muted)
+                text(21, 312, 'Watch the green route at the crossing.', 22, muted)
         else:
             frame = event['frame']
             if frame.get('image'):
                 panel.paste(frame['image'], (21, 239))
             if self.policy == 'vision':
                 if 'label' in frame:
-                    text(207, 239, f'Model reply in {frame["ms"]} ms', 19, 'M', muted)
-                    text(207, 267, frame['label'], 24, 'B')
+                    text(207, 239, f'Model reply in {frame["ms"]} ms', 19, muted)
+                    text(207, 267, frame['label'], 24, bold=True)
                 elif event['action'] == 'wait':
-                    text(207, 258, 'Waiting for model', 21, 'M', muted)
+                    text(207, 258, 'Waiting for model', 21, muted)
                 else:
-                    text(207, 258, 'No current reply', 21, 'M', muted)
+                    text(207, 258, 'No current reply', 21, muted)
             else:
-                text(207, 254, 'Camera at report', 20, 'M', muted)
+                text(207, 254, 'Camera at report', 20, muted)
 
             action = event['action']
             duration = event['duration']
             if action == 'wait':
                 elapsed = min(now - event['started'], _WAIT)
-                title, color = 'Holding replan request', amber
+                title, color = 'Waiting to replan', amber
                 detail = f'{elapsed:.1f} of {_WAIT:.1f} seconds'
             elif action == 'clear':
                 title, color = f'Kept plan {event["plan"]}', teal
@@ -231,16 +222,16 @@ class _Display(Node):
                 )
             else:
                 title, color, detail = 'Plan changed', muted, 'Request cancelled'
-            text(207, 305, title, 27, 'B', color)
-            text(207, 343, detail, 21, 'R', muted)
+            text(207, 305, title, 24, color, bold=True)
+            text(207, 343, detail, 21, muted)
 
         draw.line((21, 392, 522, 392), '#c7d3d9', 1)
         draw.line((21, 421, 54, 421), '#06bc35', 6)
-        text(65, 412, 'RMF path', 18, 'M')
+        text(65, 412, 'RMF path', 18)
         draw.ellipse((205, 413, 221, 429), '#157ccb')
-        text(232, 412, 'Robot', 18, 'M')
+        text(232, 412, 'Robot', 18)
         draw.ellipse((353, 413, 369, 429), '#ee5714')
-        text(380, 412, 'Lidar returns', 18, 'M')
+        text(380, 412, 'Lidar returns', 18)
         return Image(
             height=panel.height,
             width=panel.width,

@@ -96,8 +96,8 @@ def _fixtures(obstacle):
     goal = star_marker(0, *robot.goal, (0.03, 0.56, 0.52, 0.85))
     goal.pose.position.z = 0.014 - GOAL_MARKER_Z
     markers.append(goal)
-    markers.append(_text('start', 'Pickup', (robot.pose[0], -0.75, 0.12), 0.38, '18485b'))
-    markers.append(_text('destination', 'Dispatch', (robot.goal[0], -0.75, 0.12), 0.38, '18485b'))
+    markers.append(_text('start', 'Pickup', (robot.pose[0], -1.28, 0.12), 0.38, '18485b'))
+    markers.append(_text('destination', 'Dispatch', (robot.goal[0], -1.28, 0.12), 0.38, '18485b'))
     return MarkerArray(markers=markers)
 
 
