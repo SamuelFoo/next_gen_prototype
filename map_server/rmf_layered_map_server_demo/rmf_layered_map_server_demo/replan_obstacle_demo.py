@@ -12,10 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from math import atan2, cos, pi, sin
+from math import cos, pi, sin
 import subprocess
 import time
 
+from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import Point
 from lifecycle_msgs.msg import State
 from lifecycle_msgs.srv import GetState
@@ -26,9 +27,11 @@ from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rmf_prototype_msgs.msg import Plan
+from std_msgs.msg import String
 from visualization_msgs.msg import Marker, MarkerArray
 
 from .replan_scenarios import get_scenario, ROBOT_COLORS
+from .source_contribution_visualizer import _yaw_from_quaternion
 
 
 ROBOT_MARKER_Z = 0.40
@@ -157,11 +160,7 @@ def box_sdf(name, x, y, size_x, size_y, size_z, color):
 
 def yaw_from_odometry(odometry):
     """Return the planar yaw from odometry."""
-    orientation = odometry.pose.pose.orientation
-    return atan2(
-        2.0 * (orientation.w * orientation.z + orientation.x * orientation.y),
-        1.0 - 2.0 * (orientation.y * orientation.y + orientation.z * orientation.z),
-    )
+    return _yaw_from_quaternion(odometry.pose.pose.orientation)
 
 
 def spawn_bar(world_name, scenario):
@@ -203,7 +202,7 @@ def spawn_succeeded(result):
 
 
 class ReplanObstacleDemo(Node):
-    """Run the two-robot replanning demo."""
+    """Run the obstacle replanning demo."""
 
     def __init__(self):
         super().__init__('replan_obstacle_demo')
@@ -211,9 +210,6 @@ class ReplanObstacleDemo(Node):
         self.scenario = get_scenario(scenario_name)
         self.robot_layout = {
             robot.name: robot.pose for robot in self.scenario.robots
-        }
-        self.robot_goals = {
-            robot.name: robot.goal for robot in self.scenario.robots
         }
         self.world_name = self.declare_parameter(
             'world_name', self.scenario.world_name
@@ -291,13 +287,17 @@ class ReplanObstacleDemo(Node):
                 reliable_transient_qos,
             )
         )
-        self.marker_publisher = self.create_publisher(
-            MarkerArray,
-            '/replan_scenario/markers',
-            reliable_transient_qos,
-        )
+        if self.scenario.name == 'junction':
+            self.mission = self.create_publisher(String, '/aisle/mission', reliable_transient_qos)
+            self.mission.publish(String(data='ready'))
+        else:
+            self.marker_publisher = self.create_publisher(
+                MarkerArray,
+                '/replan_scenario/markers',
+                reliable_transient_qos,
+            )
+            self.marker_timer = self.create_timer(0.5, self.publish_markers)
         self.timer = self.create_timer(0.25, self.tick)
-        self.marker_timer = self.create_timer(0.5, self.publish_markers)
 
     def receive_map(self, msg):
         self.map_ready = (
@@ -375,13 +375,23 @@ class ReplanObstacleDemo(Node):
             )
             self.state = 'failed'
             return
+        if self.scenario.name == 'junction':
+            self.mission.publish(String(data='accepted'))
+            goal_handle.get_result_async().add_done_callback(self._delivery_result)
         self.goal_handles[robot_name] = goal_handle
         self.get_logger().info(
             f'Outer navigation request for {robot_name} was accepted'
         )
 
+    def _delivery_result(self, future):
+        succeeded = future.result().status == GoalStatus.STATUS_SUCCEEDED
+        self.state = 'complete' if succeeded else 'failed'
+        outcome = 'succeeded' if succeeded else 'failed'
+        self.mission.publish(String(data=outcome))
+        self.get_logger().info(f'Junction delivery {outcome}')
+
     def nav2_servers_are_active(self):
-        """Check whether both Nav2 servers are active."""
+        """Check whether all Nav2 servers are active."""
         for robot_name, client in self.nav2_lifecycle_clients.items():
             future = self.nav2_state_futures.get(robot_name)
             if future is not None and future.done():
@@ -439,8 +449,9 @@ class ReplanObstacleDemo(Node):
                 and action_servers_ready
                 and nav2_active
             ):
-                for robot_name, (goal_x, goal_y) in self.robot_goals.items():
-                    goal = make_navigation_goal(goal_x, goal_y)
+                for robot in self.scenario.robots:
+                    robot_name = robot.name
+                    goal = make_navigation_goal(*robot.goal, yaw=robot.pose[2])
                     future = self.navigation_clients[robot_name].send_goal_async(goal)
                     future.add_done_callback(
                         lambda result, name=robot_name: self.receive_goal_response(
@@ -448,7 +459,9 @@ class ReplanObstacleDemo(Node):
                         )
                     )
                     self.goal_futures[robot_name] = future
-                self.state = 'waiting_for_initial_plans'
+                self.state = (
+                    'waiting_for_initial_plans' if self.scenario.bar_name else 'delivering'
+                )
                 self.get_logger().info('Sent navigation requests')
             return
 

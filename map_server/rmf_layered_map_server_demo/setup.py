@@ -45,6 +45,8 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'junction_display = rmf_layered_map_server_demo._junction_display:main',
+            'motion_wait = rmf_layered_map_server_demo.motion_wait:main',
             'layered_map_demo_clutter_spawner = '
             'rmf_layered_map_server_demo.demo_clutter_spawner:main',
             'layered_map_demo_publisher = rmf_layered_map_server_demo.demo_publisher:main',

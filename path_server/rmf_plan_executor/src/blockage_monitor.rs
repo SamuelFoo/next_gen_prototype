@@ -24,6 +24,7 @@ const OCCUPIED_THRESHOLD: i8 = 50;
 pub(crate) struct BlockageMonitor {
     blocked_since: Option<Instant>,
     reported_plan: Option<PlanId>,
+    pub(super) cleared_plan: Option<PlanId>,
     last_reported_at: Option<Instant>,
 }
 
@@ -34,6 +35,8 @@ impl BlockageMonitor {
 
     pub(crate) fn observe(&mut self, blocked: bool, plan_id: &PlanId, now: Instant) -> bool {
         if !blocked {
+            // A clear route only resolves a report for this same plan.
+            self.cleared_plan = self.reported_plan.take().filter(|id| id == plan_id);
             self.blocked_since = None;
             return false;
         }
@@ -264,6 +267,14 @@ mod tests {
         assert!(monitor.observe(true, &plan_id, start + BLOCKAGE_DEBOUNCE));
         let later = start + BLOCKAGE_DEBOUNCE + REPLAN_COOLDOWN;
         assert!(!monitor.observe(true, &plan_id, later));
+
+        // A second obstruction on the same plan must still be reported.
+        assert!(!monitor.observe(false, &plan_id, later));
+        assert_eq!(monitor.cleared_plan.take(), Some(plan_id.clone()));
+        assert!(!monitor.observe(false, &plan_id, later));
+        assert!(monitor.cleared_plan.is_none());
+        assert!(!monitor.observe(true, &plan_id, later));
+        assert!(monitor.observe(true, &plan_id, later + BLOCKAGE_DEBOUNCE));
     }
 
     #[test]

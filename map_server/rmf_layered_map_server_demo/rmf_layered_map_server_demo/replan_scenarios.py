@@ -41,9 +41,9 @@ class ReplanScenario:
     robots: tuple[RobotLayout, ...]
     scan_radius: float
     ttl_sec: float
-    bar_name: str
-    bar_center: tuple[float, float]
-    bar_size: tuple[float, float, float]
+    bar_name: str | None = None
+    bar_center: tuple[float, float] | None = None
+    bar_size: tuple[float, float, float] | None = None
 
 
 SIMPLE_SCENARIO = ReplanScenario(
@@ -77,7 +77,18 @@ WAREHOUSE_SCENARIO = ReplanScenario(
 )
 
 
+JUNCTION_SCENARIO = ReplanScenario(
+    name='junction',
+    map_name='single_room',
+    world_name='single_room',
+    robots=(RobotLayout('robot1', (-7.5, 0.5, 0.0), (7.5, 0.5)),),
+    scan_radius=3.25,
+    ttl_sec=60.0,
+)
+
+
 SCENARIOS = {
+    JUNCTION_SCENARIO.name: JUNCTION_SCENARIO,
     SIMPLE_SCENARIO.name: SIMPLE_SCENARIO,
     WAREHOUSE_SCENARIO.name: WAREHOUSE_SCENARIO,
 }

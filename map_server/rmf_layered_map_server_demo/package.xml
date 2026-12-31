@@ -14,12 +14,21 @@
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>lifecycle_msgs</exec_depend>
+  <exec_depend>gz_fuel_tools_vendor</exec_depend>
+  <exec_depend>gz_math_vendor</exec_depend>
+  <exec_depend>gz_msgs_vendor</exec_depend>
+  <exec_depend>gz_sim_vendor</exec_depend>
   <exec_depend>gz_tools_vendor</exec_depend>
+  <exec_depend>gz_transport_vendor</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>nav2_common</exec_depend>
+  <exec_depend>nav2_minimal_tb3_sim</exec_depend>
   <exec_depend>nav2_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-pil</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <exec_depend>rmf_layered_map_msgs</exec_depend>
   <exec_depend>rmf_layered_map_server</exec_depend>
   <exec_depend>rmf_nav2_traffic</exec_depend>
@@ -28,9 +37,12 @@
   <exec_depend>rmf_plan_executor</exec_depend>
   <exec_depend>rmf_simple_destination_server</exec_depend>
   <exec_depend>rmf_prototype_msgs</exec_depend>
+  <exec_depend>ros_gz_bridge</exec_depend>
   <exec_depend>rviz2</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>sp_demo_nav2_bringup</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
   <exec_depend>tf2_ros_py</exec_depend>
   <exec_depend>visualization_msgs</exec_depend>
 
