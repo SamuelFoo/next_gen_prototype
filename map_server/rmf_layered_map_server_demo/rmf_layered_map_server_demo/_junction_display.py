@@ -35,7 +35,6 @@ from std_msgs.msg import String
 from visualization_msgs.msg import MarkerArray
 
 from ._junction_markers import _actors, _fixtures, _observation, _route
-from ._vision import _camera_image
 from ._visitor import _visitor_meshes
 from .motion_wait import _INFERENCE_TIMEOUT, _WAIT
 
@@ -49,9 +48,9 @@ def _font(size, bold):
 
 
 _POLICIES = {
-    'immediate': ('Immediate replanning', 'Request a new plan as soon as the route is blocked.'),
-    'fixed': ('Fixed wait', f'Wait up to {_WAIT:g} seconds for the route to clear.'),
-    'vision': ('Qwen3-VL 4B', 'Wait for passing or temporary. Otherwise replan.'),
+    'immediate': 'Replan immediately',
+    'fixed': f'Wait up to {_WAIT:g} seconds',
+    'vision': 'Qwen3-VL 4B',
 }
 _MISSIONS = {
     'ready': 'Ready',
@@ -71,8 +70,8 @@ class _Display(Node):
             _visitor_meshes(meshes)
         self.plan = -1
         self.mission = 'ready'
-        self.camera = self.event = None
-        self.frame = {}
+        self.action = self.image = self.reply = None
+        self.received = 0.0
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         sensor = qos_profile_sensor_data
@@ -93,8 +92,6 @@ class _Display(Node):
                 CompressedImage, '/robot1/motion/input/compressed', self._input, sensor
             )
             self.create_subscription(String, '/robot1/motion/activity', self._reply, 10)
-        else:
-            self.create_subscription(Image, '/robot1/inner/camera/image', self._camera, sensor)
         self.create_subscription(String, '/robot1/motion/decision', self._decision, 10)
         self.create_timer(0.1, lambda: self.panel.publish(self._panel(monotonic())))
 
@@ -111,87 +108,69 @@ class _Display(Node):
     def _mission(self, msg):
         self.mission = msg.data
 
-    def _camera(self, msg):
-        self.camera = msg
-
     def _input(self, msg):
-        self.frame = {
-            'image': Pillow.open(BytesIO(msg.data)).resize((168, 126)),
-            'time': monotonic(),
-        }
+        self.image = Pillow.open(BytesIO(msg.data)).resize((168, 126))
+        self.received = monotonic()
+        self.reply = None
 
     def _reply(self, msg):
         result = json.loads(msg.data)
         if result['current']:
-            self.frame['label'] = result['output'] or 'no reply'
-            self.frame['ms'] = round(result['latency'] * 1000)
+            label = result['output'] or 'no reply'
+            self.reply = f'{label}  ·  {round(result["latency"] * 1000)} ms'
 
     def _decision(self, msg):
         now = monotonic()
-        if not self.event or self.event['action'] != 'wait':
-            if self.camera:
-                image = _camera_image(self.camera)
-                self.frame = {'image': image.resize((168, 126)) if image else None}
-            elif now - self.frame.get('time', now) > _INFERENCE_TIMEOUT:
-                self.frame = {}
-            # The reply and decision can arrive in either order on separate topics.
-            self.event = {'plan': self.plan, 'started': now, 'frame': self.frame}
-        self.event['action'] = msg.data.split()[0]
-        self.event['duration'] = now - self.event['started']
+        if self.action != 'wait':
+            self.original_plan = self.plan
+            self.started = now
+            if now - self.received > _INFERENCE_TIMEOUT:
+                self.image = self.reply = None
+        self.action = msg.data.split()[0]
+        self.duration = now - self.started
 
     def _outcome(self, now):
-        event = self.event
-        action = event['action']
-        elapsed = event['duration']
-        if action == 'wait':
-            wait = min(now - event['started'], _WAIT)
+        if self.action == 'wait':
+            wait = min(now - self.started, _WAIT)
             return 'Waiting to replan', f'{wait:.1f} of {_WAIT:g} seconds'
-        if action == 'clear':
-            return f'Kept plan {event["plan"]}', f'Path cleared in {elapsed:.1f} s'
-        if action == 'replan':
+        if self.action == 'clear':
+            return f'Kept plan {self.original_plan}', f'Path cleared in {self.duration:.1f} s'
+        if self.action == 'replan':
             title = 'Requested replan'
-            if self.plan > event['plan']:
+            if self.plan > self.original_plan:
                 title = f'Switched to plan {self.plan}'
-            return title, f'Waited {elapsed:.1f} s' if elapsed >= 0.05 else 'Requested immediately'
+            detail = (
+                f'Waited {self.duration:.1f} s' if self.duration >= 0.05 else 'Requested immediately'
+            )
+            return title, detail
         return 'Plan changed', 'Request cancelled'
 
     def _panel(self, now):
-        panel = Pillow.new('RGB', (544, 370), '#f7f9fa')
+        panel = Pillow.new('RGB', (544, 252), '#f7f9fa')
         draw = ImageDraw.Draw(panel)
 
         def text(x, y, label, size=20, color='#17354a', bold=False):
             draw.text((x, y), label, font=_font(size, bold), fill=color, anchor='lt')
 
-        title, description = _POLICIES[self.policy]
         draw.rectangle((0, 0, 543, 67), '#20394b')
-        text(20, 20, title, 26, 'white', bold=True)
+        text(20, 20, _POLICIES[self.policy], 26, 'white', bold=True)
         if self.plan >= 0:
             text(395, 24, f'RMF plan {self.plan}', 21, '#adf7bf')
-        text(20, 90, description, 19)
 
-        if self.mission == 'accepted' and self.event:
-            frame = self.event['frame']
-            if frame.get('image'):
-                panel.paste(frame['image'], (20, 148))
-            if self.policy == 'vision':
-                if 'label' in frame:
-                    text(208, 148, f'Qwen replied in {frame["ms"]} ms')
-                    text(208, 177, frame['label'], 24, bold=True)
-                else:
-                    waiting = self.event['action'] == 'wait'
-                    text(208, 163, 'Waiting for model' if waiting else 'No current reply')
-            else:
-                text(208, 163, 'Camera at report')
-            action, detail = self._outcome(now)
-            text(208, 215, action, 24, '#00694c', bold=True)
-            text(208, 251, detail)
+        if self.mission != 'accepted' or not self.action:
+            text(20, 140, _MISSIONS[self.mission], 32, bold=True)
         else:
-            text(20, 190, _MISSIONS[self.mission], 32, bold=True)
+            x = 20
+            if self.image:
+                panel.paste(self.image, (20, 95))
+                x = 208
+            if self.policy == 'vision':
+                fallback = 'Waiting for model' if self.action == 'wait' else 'No current reply'
+                text(x, 100, self.reply or fallback, 22, bold=True)
+            action, detail = self._outcome(now)
+            text(x, 143, action, 24, '#00694c', bold=True)
+            text(x, 185, detail)
 
-        draw.line((20, 306, 524, 306), '#c7d3d9')
-        text(20, 330, 'RMF path', 19, '#008640', bold=True)
-        text(207, 330, 'Robot', 19, '#157ccb', bold=True)
-        text(371, 330, 'Lidar returns', 19, '#bf480f', bold=True)
         return Image(
             height=panel.height, width=panel.width, encoding='rgb8',
             step=3 * panel.width, data=panel.tobytes(),

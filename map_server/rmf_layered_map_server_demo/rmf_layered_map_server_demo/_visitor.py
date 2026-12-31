@@ -37,7 +37,7 @@ def _numbers(node, dtype=float):
     return np.fromstring(node.text, sep=' ', dtype=dtype)
 
 
-def _skin(root):
+def _skin(root, frames):
     mesh = root.find('.//mesh')
     xyz = _numbers(mesh.find('./source/float_array'))
     points = np.c_[xyz.reshape(-1, 3), np.ones(len(xyz) // 3)]
@@ -52,7 +52,7 @@ def _skin(root):
     anim = {
         a.find('channel').get('target').split('/')[0]: _numbers(
             a.findall('source/float_array')[1]
-        ).reshape(-1, 4, 4)
+        ).reshape(-1, 4, 4)[:frames]
         for a in root.findall('.//animation')
         if a.find('channel') is not None
     }
@@ -75,11 +75,10 @@ def _bake(assets, out, mode):
     root.set('xmlns', root.tag[1:].split('}')[0])
     for node in root.iter():
         node.tag = node.tag.split('}')[-1]
-    poses = _skin(root)
+    poses = _skin(root, 27 if mode == 'walk' else 1)
     material = root.find('.//instance_controller/bind_material')
     scene = root.find('.//visual_scene')
-    for node in list(scene):
-        scene.remove(node)
+    scene[:] = []
     body = ET.SubElement(scene, 'node', id='visitor')
     geo = ET.SubElement(body, 'instance_geometry', url='#' + root.find('.//geometry').get('id'))
     geo.append(material)
@@ -99,7 +98,7 @@ def _bake(assets, out, mode):
         if input_node.get('semantic') == 'TEXCOORD':
             input_node.set('offset', '1')
     poly.find('p').text = ' '.join(map(str, data[:, [0, 2]].flat))
-    for i, xyz in enumerate(poses[: 27 if mode == 'walk' else 1]):
+    for i, xyz in enumerate(poses):
         mesh.find('source/float_array').text = ' '.join(f'{v:.5f}' for v in xyz.flat)
         tree.write(out / f'{mode}{i}.dae', xml_declaration=True, encoding='utf-8')
 
