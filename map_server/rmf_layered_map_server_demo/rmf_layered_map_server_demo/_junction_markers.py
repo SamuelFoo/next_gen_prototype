@@ -19,7 +19,7 @@ from visualization_msgs.msg import Marker, MarkerArray
 
 from ._geometry import _yaw_from_quaternion
 from ._junction import CART, PALLET, _details, _freight, _rgb, _solids, _trolley
-from .replan_obstacle_demo import GOAL_MARKER_Z, _base_marker, star_marker, triangle_marker
+from .replan_obstacle_demo import GOAL_MARKER_Z, _base_marker, _point, star_marker, triangle_marker
 from .replan_scenarios import JUNCTION_SCENARIO
 
 
@@ -36,24 +36,12 @@ def _boxes(ns, items, offset=(0, 0, 0)):
         yield _marker(ns, i, Marker.CUBE, origin, size, color)
 
 
-def _text(name, text, pos, size, color):
-    m = _marker(name, 0, Marker.TEXT_VIEW_FACING, pos, (0, 0, size), color)
-    m.text = text
-    return m
-
-
 def _fixtures(obstacle):
     markers = list(_boxes('warehouse', [*_solids(), *_details()]))
     if obstacle == 'pallet':
         markers.extend(_boxes('pallet', _freight(), PALLET))
     elif obstacle == 'parked_trolley':
         markers.extend(_boxes('trolley', _trolley(), CART))
-    robot = JUNCTION_SCENARIO.robots[0]
-    goal = star_marker(0, *robot.goal, (0.03, 0.56, 0.52, 0.85))
-    goal.pose.position.z = 0.014 - GOAL_MARKER_Z
-    markers.append(goal)
-    markers.append(_text('start', 'Pickup', (robot.pose[0], -1.28, 0.12), 0.38, '18485b'))
-    markers.append(_text('destination', 'Dispatch', (robot.goal[0], -1.28, 0.12), 0.38, '18485b'))
     return MarkerArray(markers=markers)
 
 
@@ -96,9 +84,20 @@ def _observation(update):
     return MarkerArray(markers=[visible, front, hits])
 
 
-def _route(plan):
-    # Keep the route above the floor markings.
-    path = _marker('robot1', 0, Marker.LINE_STRIP, (0, 0, 0.072), (0.105, 0, 0), '00ce39')
-    path.header.stamp = plan.start_time
-    path.points = [Point(x=float(wp.position[0]), y=float(wp.position[1])) for wp in plan.waypoints]
-    return MarkerArray(markers=[path])
+def _route(plan=None):
+    markers = []
+    if plan is None:
+        x, y, _ = JUNCTION_SCENARIO.robots[0].pose
+    elif plan.waypoints:
+        x, y = plan.waypoints[-1].position
+        path = _marker('robot1', 0, Marker.LINE_STRIP, (0, 0, 0.072), (0.105, 0, 0), '00ce39')
+        path.header.stamp = plan.start_time
+        path.points = [_point(*wp.position, z=0.0) for wp in plan.waypoints]
+        markers.append(path)
+    else:
+        return MarkerArray(markers=[Marker(action=Marker.DELETEALL)])
+
+    goal = star_marker(0, x, y, (0.03, 0.56, 0.52, 0.85))
+    goal.pose.position.z = 0.014 - GOAL_MARKER_Z
+    markers.append(goal)
+    return MarkerArray(markers=markers)

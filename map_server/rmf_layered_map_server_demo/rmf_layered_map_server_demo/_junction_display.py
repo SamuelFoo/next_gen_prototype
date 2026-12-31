@@ -54,8 +54,8 @@ _POLICIES = {
     'vision': ('Qwen3-VL 4B', 'Wait for passing or temporary. Otherwise replan.'),
 }
 _MISSIONS = {
-    'ready': 'Ready at pickup',
-    'accepted': 'Heading to Dispatch',
+    'ready': 'Ready',
+    'accepted': 'On the way',
     'succeeded': 'Delivery complete',
     'failed': 'Navigation failed',
 }
@@ -81,6 +81,7 @@ class _Display(Node):
         self.actors = self.create_publisher(MarkerArray, '/aisle/actors', 3)
         self.observation = self.create_publisher(MarkerArray, '/aisle/observation', 3)
         self.route = self.create_publisher(MarkerArray, '/aisle/plan', latched)
+        self.route.publish(_route())
         self.panel = self.create_publisher(Image, '/aisle/decisions', 3)
 
         self.create_subscription(PoseArray, '/aisle/scene', self._scene, sensor)

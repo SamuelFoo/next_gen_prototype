@@ -17,7 +17,7 @@ ros2 launch rmf_layered_map_server_demo replan_obstacle.launch.py \
   scenario:=junction policy:=fixed obstacle:=pedestrian
 ```
 
-The robot starts at Pickup and heads to Dispatch. A shelf separates the direct route from a longer bypass. Watch which aisle the blue triangle takes. Close RViz before starting the next delivery.
+The blue triangle is the robot. The star moves from the starting point to the delivery goal when the first plan arrives. A shelf separates the direct route from a longer bypass. Watch which aisle the robot takes. Close RViz before starting the next delivery.
 
 * `obstacle:=pedestrian` starts with a pedestrian looking at a phone before stepping aside.
 * `obstacle:=pallet` leaves a loaded pallet in the aisle.
